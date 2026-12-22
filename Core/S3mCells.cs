@@ -20,6 +20,7 @@ namespace PedalReTracker
         public sealed class Group { public string Name; public double Pan; public int[] Channels; }
         public List<Group> Groups = new();
         public List<int[,]> Where = new();                  // [section][row, channel] = group, -1 = nowhere
+        public double Peak; public string Data;             // .xm: the song's loudest point; the instruments' settings
         public List<(int section, int row, int channel, int group)> Cuts = new();   // a channel leaves a machine: stop its note there
     }
 
@@ -159,12 +160,7 @@ namespace PedalReTracker
                         w[r, c] = now[c];
                     }
             }
-            // Rows before a channel's first note belong where that note will be.
-            for (int c = 0; c < ch; c++)
-            {
-                int first = keys.SelectMany(w => Enumerable.Range(0, w.GetLength(0)).Select(r => w[r, c])).FirstOrDefault(q => q != None, None);
-                foreach (var w in keys) for (int r = 0; r < w.GetLength(0) && first != None; r++) if (w[r, c] == None) w[r, c] = first;
-            }
+            Backfill(keys, ch);
 
             var seen = new SortedSet<int>(); foreach (var w in keys) foreach (int q in w) if (q != None) seen.Add(q);
             int Coarse(int q) => q;
@@ -176,6 +172,14 @@ namespace PedalReTracker
                 rep.Add("Panning is rounded to five positions, to keep the number of machines down");
             }
 
+            return Group(m, o, p, keys, notes, map, q => q == Mid ? 0 : q / 15.0 - 1);
+        }
+
+        // The machines, one for each pan position, and who plays where.
+        static Placement Group(Module m, Options o, Placement p, List<int[,]> keys, int[] notes, Func<int, int> map, Func<int, double> panOf)
+        {
+            const int None = -1; int ch = m.Channels;
+            var seen = new SortedSet<int>(); foreach (var w in keys) foreach (int q in w) if (q != None) seen.Add(q);
             if (o.Layout == Layout.Channel)
             {
                 for (int c = 0; c < ch; c++) if (notes[c] > 0) p.Groups.Add(new Placement.Group { Name = $"Ch{c + 1:00}_{Side(m.Pan[c])}", Pan = m.Pan[c], Channels = new[] { c } });
@@ -193,9 +197,9 @@ namespace PedalReTracker
             foreach (int q in places)
             {
                 var here = Enumerable.Range(0, ch).Where(c => notes[c] > 0 && keys.Any(w => Enumerable.Range(0, w.GetLength(0)).Any(r => w[r, c] != None && map(w[r, c]) == q))).ToArray();
-                double pan = q == Mid ? 0 : q / 15.0 - 1;
-                bool only = places.Count(z => Math.Sign(z - Mid) == Math.Sign(q - Mid)) == 1;
-                string name = q == Mid ? "Centre" : (q < Mid ? "Left" : "Right") + (only ? "" : $"_{Math.Abs(pan) * 100:0}");
+                double pan = panOf(q);
+                bool only = places.Count(z => Math.Sign(panOf(z)) == Math.Sign(pan)) == 1;
+                string name = pan == 0 ? "Centre" : (pan < 0 ? "Left" : "Right") + (only ? "" : $"_{Math.Abs(pan) * 100:0}");
                 for (int i = 0; i < here.Length; i += MaxTracks)
                 {
                     var part = here.Skip(i).Take(MaxTracks).ToArray();
@@ -210,6 +214,17 @@ namespace PedalReTracker
                 p.Where.Add(t);
             }
             return p;
+        }
+
+        static void Backfill(List<int[,]> keys, int ch)
+        {
+            const int None = -1;
+            // Rows before a channel's first note belong where that note will be.
+            for (int c = 0; c < ch; c++)
+            {
+                int first = keys.SelectMany(w => Enumerable.Range(0, w.GetLength(0)).Select(r => w[r, c])).FirstOrDefault(q => q != None, None);
+                foreach (var w in keys) for (int r = 0; r < w.GetLength(0) && first != None; r++) if (w[r, c] == None) w[r, c] = first;
+            }
         }
 
         internal static char Side(double pan) => pan < -0.05 ? 'L' : pan > 0.05 ? 'R' : 'C';

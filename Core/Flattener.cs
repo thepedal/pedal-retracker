@@ -11,7 +11,7 @@ namespace PedalReTracker
     {
         public int Row;                 // in the module's pattern
         public bool Repeat;             // an extra row made by a pattern delay
-        public int Speed, Tempo, Global;    // in force on this row
+        public int Speed, Tempo; public double Global;    // in force on this row
         public int SpeedChannel = -1;   // the channel whose speed command won, if there is one here
     }
 
@@ -35,7 +35,7 @@ namespace PedalReTracker
         const int MaxRows = 100_000;
 
         // What a command does to the song as a whole.
-        enum Act { None, Jump, Break, LoopMark, Loop, Delay, Speed, Tempo, Global, Stop }
+        enum Act { None, Jump, Break, LoopMark, Loop, Delay, Speed, Tempo, Global, GlobalSlide, Stop }
 
         static (Act, int) ModAct(Module m, int cmd, int a)
         {
@@ -47,6 +47,8 @@ namespace PedalReTracker
                 case 0xF: return a == 0 ? (Act.Stop, 0) : (a < 32 || m.VBlank ? Act.Speed : Act.Tempo, a);
                 case 0xE when x == 6: return y == 0 ? (Act.LoopMark, 0) : (Act.Loop, y);
                 case 0xE when x == 14: return (Act.Delay, y);
+                case 0x10 when m.Kind == Kind.Xm: return (Act.Global, Math.Min(a, 64));
+                case 0x11 when m.Kind == Kind.Xm: return (Act.GlobalSlide, a);
             }
             return (Act.None, 0);
         }
@@ -88,8 +90,8 @@ namespace PedalReTracker
 
         public static FlatSong Run(Module m, Report rep)
         {
-            var f = new FlatSong(); bool mod = m.Kind == Kind.Mod;
-            int ch = m.Channels, ord = 0, row = 0, speed = m.Speed, tempo = m.Tempo, global = m.GlobalVolume;
+            var f = new FlatSong(); bool xm = m.Kind == Kind.Xm, mod = m.Kind != Kind.S3m;      // mod: ProTracker's rules, most of which FastTracker 2 shares
+            int ch = m.Channels, ord = 0, row = 0, speed = m.Speed, tempo = m.Tempo, brk = 0; double global = m.GlobalVolume;
             // ProTracker loops each channel on its own; Scream Tracker has one loop for all of them.
             var loopRow = new int[mod ? ch : 1]; var loopLeft = new int[loopRow.Length]; var mem = new int[ch];
             var visited = new Dictionary<(int, int, string), int>();   // the state of the pattern loops counts too
@@ -110,20 +112,22 @@ namespace PedalReTracker
             ord = Real(0);
             while (true)
             {
-                var here = (ord, row, string.Join(",", loopLeft));
+                var here = (ord, row, string.Join(",", loopLeft) + (xm && brk > 0 ? "+" + brk : ""));
                 if (visited.TryGetValue(here, out int seen)) { f.LoopStart = seen; break; }
                 int pn = m.Orders[ord];
                 if (pn >= m.Patterns.Count)
                 {
-                    if (mod) throw new ModuleException($"Position {ord} plays pattern {pn}, which is not in the file.");
-                    m.Patterns.AddRange(new Cell[pn + 1 - m.Patterns.Count][,]);        // Scream Tracker plays an empty one
+                    if (mod && !xm) throw new ModuleException($"Position {ord} plays pattern {pn}, which is not in the file.");
+                    m.Patterns.AddRange(new Cell[pn + 1 - m.Patterns.Count][,]);        // the PC trackers play an empty one
                 }
                 var pat = m.Patterns[pn] ??= new Cell[64, ch];
+                int rows = pat.GetLength(0); if (row >= rows) row = 0;
                 reached.Add(ord);
                 if (sec == null) f.Sections.Add(sec = new Section { Order = ord, Pattern = pn, Start = f.Length });
                 visited[here] = f.Length;
 
-                int next = ord + 1, brk = 0, delay = 0, speedCh = -1;
+                int next = ord + 1, delay = 0, speedCh = -1; if (!xm) brk = 0;
+                List<int> slides = null;
                 bool jump = false, loop = false, stop = false;
                 for (int c = 0; c < ch; c++)
                 {
@@ -138,6 +142,7 @@ namespace PedalReTracker
                         case Act.Speed: speed = v; speedCh = c; break;
                         case Act.Tempo: tempo = v; break;
                         case Act.Global: global = v; break;
+                        case Act.GlobalSlide: if (v > 0) mem[c] = v; (slides ??= new()).Add(mem[c]); break;
                         case Act.LoopMark: loopRow[l] = row; break;
                         case Act.Loop:
                             if (loopLeft[l] == 0) loopLeft[l] = v;
@@ -150,7 +155,10 @@ namespace PedalReTracker
                 }
                 for (int i = 0; i <= delay; i++)
                 {
-                    sec.Rows.Add(new PlayedRow { Row = row, Repeat = i > 0, Speed = speed, Tempo = tempo, Global = global, SpeedChannel = i == 0 ? speedCh : -1 });
+                    // A slide of the global volume in two steps: its middle here, its end on the next row.
+                    double from = global;
+                    if (slides != null) for (int t = 1; t < speed; t++) foreach (int a in slides) global = Math.Clamp(global + (a > 15 ? a >> 4 : -a), 0, 64);
+                    sec.Rows.Add(new PlayedRow { Row = row, Repeat = i > 0, Speed = speed, Tempo = tempo, Global = slides == null ? global : (from + global) / 2, SpeedChannel = i == 0 ? speedCh : -1 });
                     f.Length++;
                     f.Seconds += speed * 2.5 / tempo;
                 }
@@ -160,14 +168,16 @@ namespace PedalReTracker
                 if (loop)
                 {
                     if (!mod) { brk = loopRow[0]; jump = false; }       // Scream Tracker: the loop wins over a jump on the same row
-                    row = brk; brk = 0;
+                    row = brk;
+                    if (!xm) brk = 0;       // FastTracker 2 forgets to: the next pattern then starts at that row too
                 }
                 else row++;
-                if (jump || row > 63)
+                if (jump || row >= rows)
                 {
                     // ProTracker: with a pattern delay on the same row, the next pattern starts a row late.
                     row = mod && jump && delay > 0 ? brk + 1 : brk; ord = next; sec = null;
-                    if (row > 63) { row = 0; ord++; }
+                    brk = 0;
+                    if (row > 63 && !xm) { row = 0; ord++; }
                     ord = Real(ord);
                     if (!mod) { loopRow[0] = 0; loopLeft[0] = 0; }
                 }

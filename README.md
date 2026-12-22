@@ -4,13 +4,13 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.2.0 reads ProTracker `.mod` and Scream Tracker 3 `.s3m` files.** It is a Windows, Linux or macOS
+**Version 0.3.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m` and FastTracker 2 `.xm` files.** It is a Windows, Linux or macOS
 command-line program; the songs need ReBuzz build 1850 or later and Pedal
-Tracker 2.4.1 or later. (Most also play on older ones: Amiga modules from 2.0, `.s3m` from 2.1.)
+Tracker 2.4.1 or later. (Most also play on older ones: Amiga modules from 2.0, `.s3m` from 2.1, `.xm` from 2.4.)
 
 ## Use
 
-Drop `.mod` and `.s3m` files, or a folder of them, onto `PedalReTracker.exe`. The songs
+Drop `.mod`, `.s3m` and `.xm` files, or a folder of them, onto `PedalReTracker.exe`. The songs
 appear next to the modules. Or from a command line:
 
 ```
@@ -56,6 +56,22 @@ Anything left out or approximated is listed after each file.
   to Instant for hard starts.
 - AdLib instruments, stereo samples, surround, glissando (`S1x`) and Amiga limits are not kept.
 
+### FastTracker 2
+
+- Commands are numbered as in Pedal Tracker's FastTracker 2 mode: 00 to 0F, then G = 10 to X = 21.
+  The volume column keeps its bytes, except that a plain volume is `00` to `40`.
+- Envelopes, fade-outs and auto-vibrato are inside the machines; nothing has to be loaded.
+- An instrument's first sample in use has the instrument's wave number. Its other samples, as in a drum
+  kit, get waves after the last instrument, and the notes use those numbers.
+- Pan: a channel moves to the machine at its pan position, at its next note, as for `.s3m`.
+  More than six positions are joined into six, those that differ least first. A pan envelope doesn't move the
+  sound; its average position is used. Levels are right with ReBuzz's Equal Power Panning on (the default).
+- Global volume (`Gxx`, `Hxy`) becomes the machines' Master parameter, a slide in two steps a row.
+- FastTracker 2's own loop habit is kept: after an `E6x` loop the next pattern starts at the loop's row.
+- During a pattern delay (`EEx`) slides do one step less on each repeated row.
+- The level leaves room for every channel at its loudest, so a song can come out quiet. Turn up the Master.
+- Back-and-forth loops are written out, there and back; stereo samples are mixed to mono.
+
 ## Reads
 
 **`.mod`:** `M.K.`, `M!K!`, `M&K!`, `N.T.`, `FLT4`, `FLT8`, `4CHN` to `9CHN`, `10CH` to `32CH`,
@@ -63,6 +79,8 @@ Anything left out or approximated is listed after each file.
 Grave, and ModPlug's ADPCM-packed samples.
 
 **`.s3m`:** Scream Tracker 3, and files other trackers saved as such; 8 and 16 bit samples.
+
+**`.xm`:** versions 1.02 to 1.04, up to 128 channels, 8 and 16 bit and ADPCM-packed samples.
 
 Not read: 15-sample Soundtracker files, `FEST`, packed modules.
 
@@ -102,10 +120,13 @@ python3 cmp.py
 export EXT=.s3m KEEP=1 WORK=work_s3m                         # .s3m
 RT_MODS=/path/to/mods python3 flow.py
 python3 cmp.py
+export EXT=.xm WORK=work_xm                                  # .xm
+RT_MODS=/path/to/mods python3 flow.py
+python3 cmp.py
 ```
 
-`examples/retracker_test.mod` and `retracker_s3m_test.s3m` are original modules from
-`tests/make_test_mod.py` and `make_test_s3m.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
+`examples/retracker_test.mod`, `retracker_s3m_test.s3m` and `retracker_xm_test.xm` are original modules from
+`tests/make_test_mod.py`, `make_test_s3m.py` and `make_test_xm.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
 
 ## Licence
 

@@ -111,7 +111,7 @@ namespace PedalReTracker
             {
                 var m = s.Machines[i]; int n = m.Channels.Length;
                 foreach (var k in m.Globals.Keys) if (!glob.Any(p => p.Name == k)) throw new InvalidOperationException("Pedal Tracker has no parameter " + k);
-                Open("Machine"); El("Library", "Pedal Tracker"); El("Data", "AgAAAAA="); El("EditorMachine", EditorName(i + 2)); El("Name", Enc(m.Name)); Patterns(m);
+                Open("Machine"); El("Library", "Pedal Tracker"); El("Data", m.Data); El("EditorMachine", EditorName(i + 2)); El("Name", Enc(m.Name)); Patterns(m);
                 Open("ParameterGroups"); Group("Input", InputP, 0, null);
                 Group("Global", glob, 1, (p, t) => m.Globals.TryGetValue(p.Name, out int v) ? v : p.Def);
                 Group("Track", trk, n, (p, t) => p.Type == "Note" ? 0 : p.Def);        // a stored note would sound on load

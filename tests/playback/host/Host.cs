@@ -26,7 +26,7 @@ class P0 {
     int V(XElement e,string n)=>int.Parse(e.Element(n).Value);
     // waves; ReBuzz drops the last point (SetDataAsFloat)
     var waves=new IWave[200];
-    foreach(var w in x.Element("Waves").Elements()){ var l=w.Element("Layers").Element("Layer"); var by=Convert.FromBase64String(l.Element("Samples").Value); int n=V(l,"SampleCount"); if(by.Length!=n*4) throw new Exception("samples"); var f=new float[n]; Buffer.BlockCopy(by,0,f,0,by.Length); for(int i=0;i<n;i++) f[i]/=32768f; f[n-1]=0;
+    foreach(var w in x.Element("Waves").Elements()){ var l=w.Element("Layers").Element("Layer"); var by=Convert.FromBase64String(l.Element("Samples").Value); int n=V(l,"SampleCount"); if(by.Length!=n*4) throw new Exception("samples"); var f=new float[n]; Buffer.BlockCopy(by,0,f,0,by.Length); for(int i=0;i<n;i++) f[i]/=32768f; if(Environment.GetEnvironmentVariable("LASTFIX")!="1") f[n-1]=0;
       int ls=V(l,"LoopStart"),le=V(l,"LoopEnd"),rt=V(l,"RootNote"),rate=V(l,"SampleRate"); if(le>n) throw new Exception("loop");
       var lay=Px.Make<IWaveLayer>(("get_SampleCount",_=>n),("get_RootNote",_=>rt),("get_SampleRate",_=>rate),("get_LoopStart",_=>ls),("get_LoopEnd",_=>le),("get_ChannelCount",_=>1),("GetDataAsFloat",q=>{var dst=(float[])q[0];int oo=(int)q[1],st=(int)q[2],of=(int)q[4],ct=(int)q[5];for(int i=0;i<ct;i++)dst[oo+i*st]=f[of+i];return null;}));
       var fl=w.Element("Flags").Value==""?0:Enum.Parse<WaveFlags>(w.Element("Flags").Value.Replace(' ',',')); float vol=float.Parse(w.Element("Volume").Value,System.Globalization.CultureInfo.InvariantCulture); var ro=new ReadOnlyCollection<IWaveLayer>(new[]{lay}); string wn=w.Element("Name").Value;
@@ -47,8 +47,9 @@ class P0 {
       for(int i=0;i<gl.Count;i++) if(q.GP[i].GetCustomAttribute<ParameterDecl>().Name!=Dec(gl[i].Element("Name").Value)) throw new Exception("order "+i);
       for(int i=0;i<tl.Count;i++) if(q.TP[i].GetCustomAttribute<ParameterDecl>().Name!=Dec(tl[i].Element("Name").Value)) throw new Exception("torder "+i);
       int nt=q.Tracks; q.H.Machine=Px.Make<IMachine>(("get_Graph",_=>graph),("get_TrackCount",_=>nt),("get_Name",_=>q.Name)); q.H.MasterInfo.SamplesPerSec=sr; q.T=new PedalTrackerMachine(q.H);
+      var own=Convert.FromBase64String(m.Element("Data").Value); if(own.Length>5&&own[0]==2&&BitConverter.ToInt32(own,1) is var on&&on>0){ if(on!=own.Length-5) throw new Exception("machine data length"); q.T.MachineState=(TrackerState)new System.Xml.Serialization.XmlSerializer(typeof(TrackerState)).Deserialize(new MemoryStream(own,5,on)); }
       for(int i=0;i<gl.Count;i++) Set(q,i,0,GV(gl[i]));
-      var c=con[m.Element("Name").Value]; double p=V(c,"Pan")/16384.0*Math.PI/4; float amp=V(c,"Amp")/16384f; q.L=(float)(Math.Sqrt(2)*Math.Cos(p))*amp; q.R=(float)(Math.Sqrt(2)*Math.Sin(p))*amp; q.Out=new BinaryWriter(File.Create(Path.Combine(a[1],q.Name+".f32"))); L.Add(q); }
+      var c=con[m.Element("Name").Value]; double p=V(c,"Pan")/16384.0*Math.PI/4; float amp=V(c,"Amp")/16384f; q.L=(float)(Math.Sqrt(2)*Math.Cos(p))*amp; q.R=(float)(Math.Sqrt(2)*Math.Sin(p))*amp; if(Environment.GetEnvironmentVariable("EPP")=="1"){ int pn=V(c,"Pan"); if(pn<=16384) q.L=amp; if(pn>=16384) q.R=amp; } q.Out=new BinaryWriter(File.Create(Path.Combine(a[1],q.Name+".f32"))); L.Add(q); }
     int len=V(x,"SongEnd"), ls0=V(x,"LoopStart"); int passes=a.Length>3?int.Parse(a[3]):1; double asp=60.0*sr/(bpm*(double)tpb); int nb=bpm,ntp=tpb, spt=0, pit=0; var log=new StreamWriter(Path.Combine(a[1],"rows.txt")); long total=0; float peak=0;
     foreach(var q in L.Prepend(master)) foreach(var z in new[]{0}){}
     int rowNo=0; int E(string k,int d)=>int.TryParse(Environment.GetEnvironmentVariable(k),out var v)?v:d;

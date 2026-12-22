@@ -48,7 +48,7 @@ namespace PedalReTracker
             string id = Encoding.Latin1.GetString(b, 1080, 4);
             int ch = ChannelsOf(id);
             if (ch == 0)
-                throw new ModuleException("Not a module this version can read. It reads ProTracker .mod files with 31 samples " +
+                throw new ModuleException("Not a module this version can read. It reads .xm, .s3m and .mod files; a .mod needs 31 samples " +
                                           "(M.K., 4CHN, 6CHN, 8CHN and so on). Older 15-sample Soundtracker files have no marker and are not supported yet.");
             if (ch > 32) throw new ModuleException($"{ch} channels: 32 is the most.");
 
