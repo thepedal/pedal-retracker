@@ -1,0 +1,60 @@
+G|Word|Master|Master output volume (0x8000 = unity)|0|65534|65535|32768|State
+G|Switch|Mute|Master mute (smooth-fades by MuteInertia)|0|1|255|0|State
+G|Word|Mute Inertia|Mute fade time in ms (0 = instant)|0|500|65535|50|State
+G|Switch|Mute Track 1|Mute track 1 (fades by Mute Inertia)|0|1|255|0|State
+G|Switch|Mute Track 2|Mute track 2|0|1|255|0|State
+G|Switch|Mute Track 3|Mute track 3|0|1|255|0|State
+G|Switch|Mute Track 4|Mute track 4|0|1|255|0|State
+G|Switch|Mute Track 5|Mute track 5|0|1|255|0|State
+G|Switch|Mute Track 6|Mute track 6|0|1|255|0|State
+G|Switch|Mute Track 7|Mute track 7|0|1|255|0|State
+G|Switch|Mute Track 8|Mute track 8|0|1|255|0|State
+G|Switch|Mute Track 9|Mute track 9|0|1|255|0|State
+G|Switch|Mute Track 10|Mute track 10|0|1|255|0|State
+G|Switch|Mute Track 11|Mute track 11|0|1|255|0|State
+G|Switch|Mute Track 12|Mute track 12|0|1|255|0|State
+G|Switch|Mute Track 13|Mute track 13|0|1|255|0|State
+G|Switch|Mute Track 14|Mute track 14|0|1|255|0|State
+G|Switch|Mute Track 15|Mute track 15|0|1|255|0|State
+G|Switch|Mute Track 16|Mute track 16|0|1|255|0|State
+G|Byte|Interpolation|Sample interpolation algorithm|0|5|255|2|State
+G|Switch|Emulation|Sampler emulation on/off (off = clean playback with the Interpolation setting)|0|1|255|0|State
+G|Word|Sample Rate|Sampling rate of the emulated machine in Hz|2000|50000|65535|26040|State
+G|Byte|Bits|Converter resolution in bits|1|24|255|12|State
+G|Byte|Quantizer|Converter law: linear round, linear truncate, mu-law or A-law|0|3|255|0|State
+G|Switch|Dither|TPDF dither before quantising|0|1|255|0|State
+G|Byte|ADC Filter|Input anti-alias filter: none (aliases), soft (2-pole) or steep (8-pole)|0|2|255|1|State
+G|Byte|ADC Gain|Input gain before the converter, -24..+24 dB (clips at full scale)|0|96|255|48|State
+G|Switch|Emphasis|50/15 us pre-emphasis when recording, de-emphasis on playback|0|1|255|0|State
+G|Switch|Mono|Sum stereo waves to mono when recording|0|1|255|0|State
+G|Byte|Clock|DAC clock: variable (pitch sets the clock), fixed drop-sample, or fixed linear|0|3|255|0|State
+G|Byte|Jitter|DAC clock jitter|0|100|255|0|State
+G|Byte|Recon Filter|Reconstruction filter after the DAC|0|3|255|2|State
+G|Byte|Cutoff|Reconstruction filter cutoff, % of the clock's Nyquist|10|150|255|90|State
+G|Byte|Resonance|Reconstruction filter resonance (12 and 24 dB)|0|100|255|0|State
+G|Switch|Track|Cutoff follows the voice clock (variable clock only)|0|1|255|1|State
+G|Byte|Drive|Output stage saturation|0|100|255|0|State
+G|Byte|DAC Noise|Converter noise floor (0 = off, 100 = -40 dB)|0|100|255|0|State
+G|Byte|DAC Level|Level after the DAC stage, -24..+24 dB|0|96|255|48|State
+G|Byte|Dry/Wet|Mix of clean playback and the emulated converter|0|100|255|100|State
+G|Byte|Model|Sampler model (Custom = the Recording/Reconstruction settings above)|0|24|255|2|State
+G|Word|Rate|Sample rate within the model (0 = the model's default)|0|52100|65535|0|State
+G|Byte|Tone|The machine's filter, +-2 octaves around its own setting (100 = as the machine)|0|200|255|100|State
+G|Byte|Reso|Extra resonance on machines with a resonant filter|0|100|255|0|State
+G|Byte|Grit|Hotter into the converter (up to +9 dB) and harder output stage|0|100|255|0|State
+G|Byte|Age|Worn hardware: more hiss and clock jitter|0|100|255|0|State
+G|Byte|Variant|Model-specific option (SP-1200 filters, EPS/ASR-10 engine rate, FZ-1, STE and SP-202 interpolation, Amiga LED filter and panning, ST replay table, SK filter mod, VSS-30 fuzz, Mirage scan rate)|0|3|255|0|State
+G|Switch|Stereo|Keep stereo waves stereo on machines that sampled in mono|0|1|255|0|State
+G|Byte|Mode|Tracker mode: effect commands, volume scale and timing|0|6|255|0|State
+G|Byte|Speed|Ticks per row in the tracker modes (not Matilde)|1|32|255|6|State
+G|Byte|MED Options|OctaMED mode: how 0C volumes are read, and whether slides run on the first tick|0|3|255|0|State
+G|Byte|Retrigger|Tracker modes (not Matilde): fade the old note out briefly, or cut straight to the new one|0|1|255|0|State
+G|Byte|IT Options|Impulse Tracker mode: the song settings Linear Slides, Old Effects and Compatible Gxx|0|7|255|0|State
+G|Byte|FT Options|FastTracker 2 mode: the song's frequency table|0|1|255|0|State
+T|Note|Note|Note to play (NOTE-OFF stops the voice)|1|156|0|0|State
+T|Byte|Wave|Wavetable slot to play|1|200|0|1|Wave State
+T|Byte|Volume|Track volume (0x80 = unity)|0|254|255|128|State
+T|Byte|Cmd|Effect command, first column (Matilde-style)|0|254|255|0|State
+T|Byte|Arg|Argument for first effect command|0|254|255|0|State
+T|Byte|Cmd2|Effect command, second column (runs alongside the first)|0|254|255|0|State
+T|Byte|Arg2|Argument for second effect command|0|254|255|0|State
