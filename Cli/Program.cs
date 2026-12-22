@@ -7,7 +7,7 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.1.1";
+    const string Version = "0.1.2";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
   PedalReTracker song.mod [more.mod ...] [options]
@@ -20,6 +20,8 @@ static class Program
   --sound amiga1200   the Amiga 1200's
   --separation 0-100  stereo width: 100 is hard left and right, as on the Amiga (default)
   --timing auto       how to read F20 and up: auto (default), cia (tempo) or vblank (speed)
+  --loop song         repeat the whole song (default)
+  --loop module       loop where the module does; ReBuzz then never plays the part before it
   --out folder        where to write; default is next to the module
   --overwrite         replace an existing .bmxml; without it a new number is added to the name";
 
@@ -39,6 +41,7 @@ static class Program
                     case "--sound": o.Sound = Next() switch { "clean" => Sound.Clean, "amiga500" => Sound.Amiga500, "amiga1200" => Sound.Amiga1200, var v => throw new ArgumentException($"Unknown sound: {v}") }; break;
                     case "--separation": if (!int.TryParse(Next(), out o.Separation) || o.Separation is < 0 or > 100) throw new ArgumentException("--separation goes from 0 to 100."); break;
                     case "--timing": o.VBlank = Next() switch { "auto" => null, "cia" => false, "vblank" => true, var v => throw new ArgumentException($"Unknown timing: {v}") }; break;
+                    case "--loop": o.ModuleLoop = Next() switch { "song" => false, "module" => true, var v => throw new ArgumentException($"Unknown loop: {v}") }; break;
                     case "--out": outDir = Next(); break;
                     case "--overwrite": overwrite = true; break;
                     case "-h": case "--help": Console.WriteLine(Help, Version); return 0;

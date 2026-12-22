@@ -4,7 +4,7 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.1.1 reads ProTracker `.mod` files.** It is a Windows, Linux or macOS
+**Version 0.1.2 reads ProTracker `.mod` files.** It is a Windows, Linux or macOS
 command-line program; the songs need ReBuzz build 1850 or later and Pedal
 Tracker 2.4 or later. (Songs from 4-channel Amiga modules also play on 2.0 to 2.3.)
 
@@ -24,6 +24,7 @@ PedalReTracker song.mod [more.mod ...] [options]
 | `--sound clean` / `amiga500` / `amiga1200` | plain playback (default), or the Amiga's converter and filter. The model is set either way, so Emulation can be switched on later. |
 | `--separation 0-100` | stereo width; 100 is hard left and right, as on the Amiga (default) |
 | `--timing auto` / `cia` / `vblank` | how to read `F20` and up: a tempo, or in very old songs a speed. `auto` takes it as a speed only if the song would last over 10 minutes otherwise. |
+| `--loop song` / `module` | repeat the whole song (default), or loop where the module does. ReBuzz never plays what is before its loop start, so `module` drops an intro. |
 | `--out folder` | where to write |
 | `--overwrite` | replace an existing song; without it a new number is added to the name |
 
@@ -40,7 +41,6 @@ Anything left out or approximated is listed after each file.
   command column of the machine that does not hold the channel.
 - `4CHN`, `6CHN`, `10CH` and the like were made on PCs and play in FastTracker 1 mode,
   which has no Amiga pitch limits; `M.K.` and the other Amiga formats play in ProTracker mode.
-- The song loops where the module does.
 
 ## Reads
 

@@ -14,6 +14,7 @@ namespace PedalReTracker
     {
         public Layout Layout = Layout.Pan;
         public Sound Sound = Sound.Clean;
+        public bool ModuleLoop;             // set ReBuzz's loop start where the module loops; the part before it is then never played
         public bool? VBlank;                // null = work it out
         public int Separation = 100;        // 0 = mono, 100 = hard left and right, as on the Amiga
     }
@@ -75,7 +76,7 @@ namespace PedalReTracker
             var m = ModReader.Read(file, rep);
             var f = Flattener.RunGuessing(m, rep, o.VBlank);
             var t = TempoMap.For(f);
-            var song = new OutSong { Title = m.Title, Bpm = t[f.Sections[0].Rows[0]].bpm, Tpb = t[f.Sections[0].Rows[0]].tpb, Length = f.Length, LoopStart = f.LoopStart, Loops = f.Loops };
+            var song = new OutSong { Title = m.Title, Bpm = t[f.Sections[0].Rows[0]].bpm, Tpb = t[f.Sections[0].Rows[0]].tpb, Length = f.Length, LoopStart = o.ModuleLoop ? f.LoopStart : 0, Loops = f.Loops };
 
             var cells = Prepare(m, f, rep, out var used, out var ledOn);
             MakeWaves(m, used, song, rep);
@@ -83,7 +84,10 @@ namespace PedalReTracker
             MakeMaster(f, t, song);
             if (t.WorstError > 0.0002)
                 rep.Add($"ReBuzz has whole BPM values only, so some rows are up to {t.WorstError * 100:0.00} % off; {Math.Abs(t.Drift):0.00} s over the whole song");
-            if (f.Loops && f.LoopStart > 0) rep.Add($"The song loops back to row {f.LoopStart}, not to the start");
+            // ReBuzz moves the play position up to the loop start, so an intro before it would never be heard.
+            if (f.Loops && f.LoopStart > 0) rep.Add(o.ModuleLoop
+                ? $"The loop starts at row {f.LoopStart}, as in the module. ReBuzz never plays what is before a loop start"
+                : $"The module loops back to row {f.LoopStart}. ReBuzz can't play an intro before a loop start, so here the whole song repeats (--loop module changes that)");
             if (!f.Loops) rep.Add("The module stops itself at the end (F00), so ReBuzz's loop is off");
             song.Info = Info(m, o, song);
             return new Result { Module = m, Flat = f, Tempo = t, Song = song, Report = rep };

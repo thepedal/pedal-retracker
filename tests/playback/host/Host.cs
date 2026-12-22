@@ -52,7 +52,7 @@ class P0 {
     int len=V(x,"SongEnd"), ls0=V(x,"LoopStart"); int passes=a.Length>3?int.Parse(a[3]):1; double asp=60.0*sr/(bpm*(double)tpb); int nb=bpm,ntp=tpb, spt=0, pit=0; var log=new StreamWriter(Path.Combine(a[1],"rows.txt")); long total=0; float peak=0;
     foreach(var q in L.Prepend(master)) foreach(var z in new[]{0}){}
     int rowNo=0; var play=new Dictionary<Mach,(int start,int span,string pat)>();
-    for(int ps=0;ps<passes;ps++) for(pos=ps==0?0:ls0;pos<len;pos++,rowNo++){
+    for(int ps=0;ps<passes;ps++) for(pos=ps==0?int.Parse(Environment.GetEnvironmentVariable("START")??"0"):ls0;pos<len;pos++,rowNo++){
       log.WriteLine(total); pit=0; bool first=true;
       while(true){
         if(pit==0&&first) spt=(int)asp;

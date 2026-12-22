@@ -2886,7 +2886,7 @@ Sample names (often the author's message):&#xD;
 05 lead&#xD;
 06 empty&#xD;
 </InfoText>
-  <LoopStart>64</LoopStart>
+  <LoopStart>0</LoopStart>
   <LoopEnd>355</LoopEnd>
   <SongEnd>355</SongEnd>
   <Speed>0</Speed>
