@@ -1,10 +1,10 @@
 # Converts every .mod under RT_MODS and compares the order and time of its rows with OpenMPT (./ref). Run from this folder.
 import subprocess,glob,os,shutil
-R=os.path.dirname(os.path.abspath(__file__))+'/'; MODS=os.environ['RT_MODS']; TOP=R+'../../'; W=R+'work/'; shutil.rmtree(W,ignore_errors=True); os.makedirs(W)
-L=[]
+R=os.path.dirname(os.path.abspath(__file__))+'/'; MODS=os.environ['RT_MODS']; TOP=R+'../../'; W=R+os.environ.get('WORK','work')+'/'; shutil.rmtree(W,ignore_errors=True); os.makedirs(W)
+L=[]; EXT=os.environ.get('EXT','.mod')
 for r,d,f in os.walk(MODS):
     for x in f:
-        if (x.lower().endswith('.mod') or x.lower().startswith('mod.')): L.append(os.path.join(r,x))
+        if (x.lower().endswith(EXT) or (EXT=='.mod' and x.lower().startswith('mod.'))): L.append(os.path.join(r,x))
 for k,p in enumerate(sorted(L)):
     b=open(p,'rb').read(); d=W+'%03d'%k; os.makedirs(d); shutil.copy(p,d+'/a.mod'); nm=os.path.relpath(p,MODS)
     q=subprocess.run(['dotnet',TOP+'Cli/bin/Release/net10.0/PedalReTracker.dll',d+'/a.mod','--layout','channel'],capture_output=True,text=True)

@@ -22,6 +22,8 @@ namespace PedalReTracker
                 new P(a[0] == "T", a[1], a[2], a[3], int.Parse(a[4]), int.Parse(a[5]), int.Parse(a[6]), int.Parse(a[7]), a[8])).ToArray();
         }
 
+        internal static int GlobalIndex(string name) => Array.FindIndex(Tracker, p => !p.Track && p.Name == name);
+
         static readonly P[] MasterP =
         {
             new(false, "Word", "Volume", "Master Volume (0=0 dB, 4000=-80 dB)", 0, 16384, 65535, 0, "State"),
@@ -174,7 +176,7 @@ namespace PedalReTracker
                     if (ev != null) foreach (var (r, v) in ev) { w.Write(r * 240); w.Write(v); }
                     for (int i = 0; i < beats; i++) w.Write(4);
                 }
-                for (int c = 0; c < globals; c++) Col(c, 0, tracks == 0 ? p.Events.GetValueOrDefault((0, c)) : null);
+                for (int c = 0; c < globals; c++) Col(c, 0, p.Events.GetValueOrDefault((-1, c)));
                 for (int t = 0; t < tracks; t++) for (int c = 0; c < perTrack; c++) Col(globals + c, t, p.Events.GetValueOrDefault((t, c)));
             }
             w.Flush(); var a = ms.ToArray(); BitConverter.TryWriteBytes(a.AsSpan(2), a.Length); return a;

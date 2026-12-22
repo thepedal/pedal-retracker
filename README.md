@@ -4,22 +4,22 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.1.2 reads ProTracker `.mod` files.** It is a Windows, Linux or macOS
+**Version 0.2.0 reads ProTracker `.mod` and Scream Tracker 3 `.s3m` files.** It is a Windows, Linux or macOS
 command-line program; the songs need ReBuzz build 1850 or later and Pedal
-Tracker 2.4 or later. (Songs from 4-channel Amiga modules also play on 2.0 to 2.3.)
+Tracker 2.4.1 or later. (Most also play on older ones: Amiga modules from 2.0, `.s3m` from 2.1.)
 
 ## Use
 
-Drop `.mod` files, or a folder of them, onto `PedalReTracker.exe`. The songs
+Drop `.mod` and `.s3m` files, or a folder of them, onto `PedalReTracker.exe`. The songs
 appear next to the modules. Or from a command line:
 
 ```
-PedalReTracker song.mod [more.mod ...] [options]
+PedalReTracker song.mod [more.s3m ...] [options]
 ```
 
 | Option | |
 |---|---|
-| `--layout pan` | one Pedal Tracker for each side (default) |
+| `--layout pan` | one Pedal Tracker for each side, or for each pan position the song uses (default) |
 | `--layout channel` | one for each channel, for mixing and effects |
 | `--sound clean` / `amiga500` / `amiga1200` | plain playback (default), or the Amiga's converter and filter. The model is set either way, so Emulation can be switched on later. |
 | `--separation 0-100` | stereo width; 100 is hard left and right, as on the Amiga (default) |
@@ -42,23 +42,38 @@ Anything left out or approximated is listed after each file.
 - `4CHN`, `6CHN`, `10CH` and the like were made on PCs and play in FastTracker 1 mode,
   which has no Amiga pitch limits; `M.K.` and the other Amiga formats play in ProTracker mode.
 
+### Scream Tracker 3
+
+- Commands are the module's letters as numbers, 01 = A to 1A = Z.
+- A channel that pans during the song (`S8x`, `Xxx`) moves to the machine at that position, at
+  its next note. Panning while a note sounds waits for that note. More than six positions are
+  rounded to five. With `--layout channel` each channel stays where it starts.
+- Global volume (`Vxx`) becomes the machines' Master parameter.
+- `00` means the last argument of any command. Where Pedal Tracker would remember another one,
+  the argument is written out.
+- Fast volume slides (files from Scream Tracker 3.00) put a fine slide in the second command column.
+- Notes start softly (Retrigger = Soft), 64 samples late when another is sounding. Set Retrigger
+  to Instant for hard starts.
+- AdLib instruments, stereo samples, surround, glissando (`S1x`) and Amiga limits are not kept.
+
 ## Reads
 
-`M.K.`, `M!K!`, `M&K!`, `N.T.`, `FLT4`, `FLT8`, `4CHN` to `9CHN`, `10CH` to `32CH`,
+**`.mod`:** `M.K.`, `M!K!`, `M&K!`, `N.T.`, `FLT4`, `FLT8`, `4CHN` to `9CHN`, `10CH` to `32CH`,
 `CD61`, `CD81`, `OCTA`, `TDZx`, `FA04` to `FA08`, 8-channel `M.K.` files from Mod's
 Grave, and ModPlug's ADPCM-packed samples.
+
+**`.s3m`:** Scream Tracker 3, and files other trackers saved as such; 8 and 16 bit samples.
 
 Not read: 15-sample Soundtracker files, `FEST`, packed modules.
 
 ## Known differences
 
-- Panning commands (`8xx`, `E8x`), glissando (`E3x`) and invert loop (`EFx`) are left out.
+- In `.mod` files, panning commands (`8xx`, `E8x`), glissando (`E3x`) and invert loop (`EFx`) are left out.
 - BPM is a whole number, so odd speeds (5, 7, 9) can be a fraction of a percent off.
 - `F00` stops the song, as in ProTracker. OpenMPT plays on.
 - A sample number on its own, without a note, changes the volume but not the
   sample that is sounding, and does not restart one that has ended.
-- Pedal Tracker up to 2.4.0 spaces the ticks of a row by the old tempo when the tempo
-  changes on that row, so a slide there ends early or late. The row itself is on time.
+- Pedal Tracker before 2.4.1 gets slides wrong on rows where the tempo changes. Use 2.4.1.
 
 ## Build
 
@@ -82,12 +97,15 @@ folder of modules:
 cd tests/playback
 g++ -O2 ref.cpp -o ref -lopenmpt
 dotnet build host -c Release
+RT_MODS=/path/to/mods python3 flow.py                       # .mod
+python3 cmp.py
+export EXT=.s3m KEEP=1 WORK=work_s3m                         # .s3m
 RT_MODS=/path/to/mods python3 flow.py
 python3 cmp.py
 ```
 
-`examples/retracker_test.mod` is an original module from `tests/make_test_mod.py`
-that uses most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
+`examples/retracker_test.mod` and `retracker_s3m_test.s3m` are original modules from
+`tests/make_test_mod.py` and `make_test_s3m.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
 
 ## Licence
 

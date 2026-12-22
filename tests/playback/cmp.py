@@ -1,7 +1,7 @@
 # After flow.py: plays each converted song on the real Pedal Tracker source (host/) and compares every channel, row by row, with OpenMPT.
 import sys,os,glob,subprocess,numpy as np
 from concurrent.futures import ThreadPoolExecutor
-sys.path.insert(0,'.'); W='work/'; HOST=os.environ.get('HOST','host/bin/Release/net10.0/host.dll'); LIM=150*48000
+sys.path.insert(0,'.'); W=os.environ.get('WORK','work')+'/'; HOST=os.environ.get('HOST','host/bin/Release/net10.0/host.dll'); LIM=150*48000
 def cells(p):
     b=open(p,'rb').read(); return b
 def run(k):
@@ -10,7 +10,7 @@ def run(k):
     if q.returncode: return k+' HOST FAIL '+q.stderr[:300]
     rows=[l.split() for l in open(d+'/rows')][:-1]; ref=[l.split() for l in open(d+'/ref_rows.txt')]
     st=[int(x) for x in open(o+'/rows.txt')]
-    b=open(d+'/a.mod','rb').read()
+    pass
     # our row list has repeats (delays); map by time order: rows lists only non repeats, so rebuild via seconds
     import re
     t=[float(r[3]) for r in rows]; 
@@ -21,7 +21,9 @@ def run(k):
     reps=open(d+'/reps').read().split(); idx=[int(x) for x in reps]
     ch=1
     while os.path.exists(d+f'/ref_{ch}.f32'):
-        f=glob.glob(o+f'/Ch{ch:02d}_*.f32')[0]; a=np.fromfile(f,'<f4').reshape(-1,2).sum(1).astype(float); r=np.fromfile(d+f'/ref_{ch}.f32','<f4').astype(float)
+        G=glob.glob(o+f'/Ch{ch:02d}_*.f32')
+        if not G: ch+=1; continue        # a channel without notes has no machine
+        a=np.fromfile(G[0],'<f4').reshape(-1,2).sum(1).astype(float); r=np.fromfile(d+f'/ref_{ch}.f32','<f4').astype(float)
         res=[]
         for j in range(n-1):
             s0,s1=st[idx[j]],st[idx[j+1]]; r0,r1=int(ref[j][3]),int(ref[j+1][3])

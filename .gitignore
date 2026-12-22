@@ -1,5 +1,5 @@
 bin/
 obj/
-tests/playback/work/
+tests/playback/work*/
 tests/playback/ref
 dist/

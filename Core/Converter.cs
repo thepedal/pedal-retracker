@@ -22,7 +22,8 @@ namespace PedalReTracker
     public sealed class OutPattern
     {
         public string Name; public int Length;
-        // (column, track) -> (row, value); column counts from the first track parameter
+        // (track, column) -> (row, value); the column counts from the first track parameter.
+        // Track -1 holds the global parameters, by their own number.
         public SortedDictionary<(int track, int col), List<(int row, int value)>> Events = new();
         public void Put(int track, int col, int row, int value)
         {
@@ -63,24 +64,26 @@ namespace PedalReTracker
         public byte[] Bytes(string songName) => BmxmlWriter.Write(Song, songName);
     }
 
-    public static class Converter
+    public static partial class Converter
     {
         // Pedal Tracker's track parameters
-        internal const int NOTE = 0, WAVE = 1, CMD = 3, ARG = 4, CMD2 = 5, ARG2 = 6;
+        internal const int NOTE = 0, WAVE = 1, VOL = 2, CMD = 3, ARG = 4, CMD2 = 5, ARG2 = 6;
         const double PAL = 3546895;
         public const int MaxTracks = 16;
 
         public static Result Convert(byte[] file, Options o)
         {
             var rep = new Report();
-            var m = ModReader.Read(file, rep);
+            var m = Reader.Read(file, rep);
             var f = Flattener.RunGuessing(m, rep, o.VBlank);
             var t = TempoMap.For(f);
             var song = new OutSong { Title = m.Title, Bpm = t[f.Sections[0].Rows[0]].bpm, Tpb = t[f.Sections[0].Rows[0]].tpb, Length = f.Length, LoopStart = o.ModuleLoop ? f.LoopStart : 0, Loops = f.Loops };
 
-            var cells = Prepare(m, f, rep, out var used, out var ledOn);
+            SortedSet<int> used; bool ledOn = false; Placement place = null;
+            var cells = m.Kind == Kind.S3m ? PrepareS3m(m, f, o, rep, out used, out place) : Prepare(m, f, rep, out used, out ledOn);
+            place = m.Kind == Kind.S3m ? place : PlaceMod(m, f, o);
             MakeWaves(m, used, song, rep);
-            MakeMachines(m, f, o, song, cells, ledOn);
+            MakeMachines(m, f, o, song, cells, place, ledOn);
             MakeMaster(f, t, song);
             if (t.WorstError > 0.0002)
                 rep.Add($"ReBuzz has whole BPM values only, so some rows are up to {t.WorstError * 100:0.00} % off; {Math.Abs(t.Drift):0.00} s over the whole song");
@@ -183,10 +186,10 @@ namespace PedalReTracker
                 var d = s.Data; int ls = s.LoopStart, le = s.LoopStart + s.LoopLength;
                 if (s.PlayWholeFirst) { ls = d.Length; d = d.Concat(d.Take(s.LoopLength)).ToArray(); le = d.Length; }
                 bool loop = s.LoopLength > 0;
-                int per = (int)Math.Round(428 * Math.Pow(2, -s.Finetune / 96.0));      // C-2, the root
+                int per = (int)Math.Round(428 * Math.Pow(2, -s.Finetune / 96.0));      // C-2, the root of an Amiga sample
                 song.Waves.Add(new OutWave
                 {
-                    Index = i, Name = s.Name.Length > 0 ? s.Name : $"sample {i}", Rate = (int)Math.Round(PAL / per), Root = 33, Volume = s.Volume / 64.0,
+                    Index = i, Name = s.Name.Length > 0 ? s.Name : $"sample {i}", Rate = s.Rate > 0 ? s.Rate : (int)Math.Round(PAL / per), Root = s.Rate > 0 ? 65 : 33, Volume = s.Volume / 64.0,
                     // ReBuzz (up to 1852 at least) loses the last point of a wave, so give it a spare one.
                     Data = d.Append(d[^1]).ToArray(), Loop = loop, LoopStart = loop ? ls : 0, LoopEnd = loop ? le : d.Length,
                 });
@@ -194,56 +197,81 @@ namespace PedalReTracker
         }
 
         // ── Machines ─────────────────────────────────────────────────────────
-        static void MakeMachines(Module m, FlatSong f, Options o, OutSong song, List<Cell[,]> cells, bool ledOn)
+        static Placement PlaceMod(Module m, FlatSong f, Options o)
         {
-            var groups = new List<(string name, int pan, int[] ch)>();
+            var p = new Placement();
             if (o.Layout == Layout.Channel)
-                for (int c = 0; c < m.Channels; c++) groups.Add(($"Ch{c + 1:00}_{"LCR"[m.Pan[c] + 1]}", m.Pan[c], new[] { c }));
+                for (int c = 0; c < m.Channels; c++) p.Groups.Add(new Placement.Group { Name = $"Ch{c + 1:00}_{Side(m.Pan[c])}", Pan = m.Pan[c], Channels = new[] { c } });
             else
-                foreach (int p in new[] { -1, 0, 1 })
+                foreach (int side in new[] { -1, 0, 1 })
                 {
-                    var ch = Enumerable.Range(0, m.Channels).Where(c => m.Pan[c] == p).ToArray();
+                    var ch = Enumerable.Range(0, m.Channels).Where(c => m.Pan[c] == side).ToArray();
                     for (int i = 0; i < ch.Length; i += MaxTracks)
-                        groups.Add((p < 0 ? "Left" : p > 0 ? "Right" : "Centre", p, ch.Skip(i).Take(MaxTracks).ToArray()));
+                        p.Groups.Add(new Placement.Group { Name = side < 0 ? "Left" : side > 0 ? "Right" : "Centre", Pan = side, Channels = ch.Skip(i).Take(MaxTracks).ToArray() });
                 }
-
-            // Enough headroom for every channel at full level: ReBuzz's pan adds up to 3 dB at the sides.
-            double sep = Math.Clamp(o.Separation, 0, 100) / 100.0, peak = 0;
-            for (int side = -1; side <= 1; side += 2) peak = Math.Max(peak, m.Pan.Sum(p => Math.Sqrt(2) * Math.Cos((1 - side * p * sep) * Math.PI / 4)));
-            int amp = (int)(16384 / peak * 0.85);      // the interpolation can overshoot a little
-
-            for (int g = 0; g < groups.Count; g++)
+            foreach (var s in f.Sections)
             {
-                var (name, pan, ch) = groups[g];
+                var w = new int[s.Rows.Count, m.Channels];
+                for (int r = 0; r < s.Rows.Count; r++) for (int c = 0; c < m.Channels; c++) w[r, c] = p.Groups.FindIndex(g => g.Channels.Contains(c));
+                p.Where.Add(w);
+            }
+            return p;
+        }
+
+        static void MakeMachines(Module m, FlatSong f, Options o, OutSong song, List<Cell[,]> cells, Placement place, bool ledOn)
+        {
+            bool s3m = m.Kind == Kind.S3m; int speedCmd = s3m ? 0x01 : 0x0F, topSpeed = s3m ? 254 : 31, speedParam = BmxmlWriter.GlobalIndex("Speed");
+
+            // ReBuzz's pan adds up to 3 dB at the sides.
+            double sep = Math.Clamp(o.Separation, 0, 100) / 100.0, peak = 0;
+            if (s3m) peak = PeakS3m(m, f, place, sep);      // else enough for every channel at full level
+            else for (int side = -1; side <= 1; side += 2) peak = Math.Max(peak, m.Pan.Sum(p => Math.Sqrt(2) * Math.Cos((1 - side * p * sep) * Math.PI / 4)));
+            int amp = (int)Math.Min(65534, 16384 / peak * 0.85);      // the interpolation can overshoot a little
+
+            for (int g = 0; g < place.Groups.Count; g++)
+            {
+                var (name, pan, ch) = (place.Groups[g].Name, place.Groups[g].Pan, place.Groups[g].Channels);
                 var om = new OutMachine { Name = name, Channels = ch, Amp = amp, Pan = (int)Math.Round(16384 * (1 + pan * sep)) };
-                Place(om, g, groups.Count);
-                om.Globals["Mode"] = m.FastTracker ? 5 : 1;
-                om.Globals["Speed"] = Math.Min(31, f.Sections[0].Rows[0].Speed);
-                om.Globals["Retrigger"] = 1;
+                Place(om, g, place.Groups.Count);
+                om.Globals["Mode"] = s3m ? 3 : m.FastTracker ? 5 : 1;
+                om.Globals["Speed"] = Math.Min(s3m ? 32 : 31, f.Sections[0].Rows[0].Speed);
+                om.Globals["Retrigger"] = s3m ? 0 : 1;
                 om.Globals["Emulation"] = o.Sound == Sound.Clean ? 0 : 1;
                 om.Globals["Model"] = o.Sound == Sound.Amiga1200 ? 17 : 16;
                 om.Globals["Rate"] = 1;                         // as the wave
                 om.Globals["Variant"] = ledOn ? 3 : 2;          // centred: the connection does the panning
+                int Master(int global) => 32768 * global / 64;
+                om.Globals["Master"] = Master(f.Sections[0].Rows[0].Global);
 
-                var names = new Names();
+                var cuts = place.Cuts.Where(q => q.group == g).ToLookup(q => (q.section, q.row), q => q.channel);
+                var names = new Names(); int global = -1;
                 for (int si = 0; si < f.Sections.Count; si++)
                 {
                     var s = f.Sections[si]; var p = new OutPattern { Length = s.Rows.Count };
                     for (int r = 0; r < s.Rows.Count; r++)
                     {
+                        var pr = s.Rows[r]; bool spoken = false; int free = -1;
                         for (int t = 0; t < ch.Length; t++)
                         {
-                            var k = cells[si][r, ch[t]];
+                            var k = place.Where[si][r, ch[t]] == g ? cells[si][r, ch[t]] : default;
+                            if (cuts.Contains((si, r)) && cuts[(si, r)].Contains(ch[t])) k = new Cell { Note = 255 };
                             if (k.Note > 0) p.Put(t, NOTE, r, k.Note == 255 ? 255 : BuzzNote(k.Note));
                             if (k.Ins > 0) p.Put(t, WAVE, r, k.Ins);
+                            if (k.HasVol) p.Put(t, VOL, r, k.Vol);
                             if (k.HasCmd) { p.Put(t, CMD, r, k.Cmd); p.Put(t, ARG, r, k.Arg); }
+                            if (k.Cmd2 > 0) { p.Put(t, CMD2, r, k.Cmd2); p.Put(t, ARG2, r, k.Arg2); } else if (free < 0) free = t;
+                            spoken |= ch[t] == pr.SpeedChannel && k.Cmd == speedCmd;
                         }
                         // Speed belongs to a machine, so a command in another machine's channel has to be
                         // repeated here.  When the speed changes in the song, every section also starts
                         // by stating it, so playing from the middle works.
-                        var pr = s.Rows[r];
-                        if ((pr.SpeedChannel >= 0 && !ch.Contains(pr.SpeedChannel)) || (r == 0 && f.SpeedVaries && pr.SpeedChannel < 0))
-                        { p.Put(0, CMD2, r, 0xF); p.Put(0, ARG2, r, Math.Min(31, pr.Speed)); }
+                        if (!spoken && (pr.SpeedChannel >= 0 || (r == 0 && f.SpeedVaries)))
+                        {
+                            if (free < 0) p.Put(-1, speedParam, r, Math.Min(32, pr.Speed));     // both columns are taken: the parameter does the same
+                            else { p.Put(free, CMD2, r, speedCmd); p.Put(free, ARG2, r, Math.Min(topSpeed, pr.Speed)); }
+                        }
+                        if (f.GlobalVaries && (r == 0 || pr.Global != global)) p.Put(-1, 0, r, Master(pr.Global));
+                        global = pr.Global;
                     }
                     names.Add(om, p, $"{s.Pattern:00}", s.Start);
                 }
@@ -262,7 +290,7 @@ namespace PedalReTracker
                 for (int r = 0; r < s.Rows.Count; r++)
                 {
                     var b = t[s.Rows[r]];
-                    if (b != now || r == 0) { p.Put(0, 1, r, b.bpm); p.Put(0, 2, r, b.tpb); }
+                    if (b != now || r == 0) { p.Put(-1, 1, r, b.bpm); p.Put(-1, 2, r, b.tpb); }
                     now = b;
                 }
                 names.Add(mm, p, varies ? $"T{s.Pattern:00}" : "Tempo", s.Start);
@@ -301,7 +329,7 @@ namespace PedalReTracker
         {
             var b = new StringBuilder();
             b.Append(m.Title.Length > 0 ? m.Title : "Untitled").Append($". Converted by Pedal ReTracker from a {m.Format}, {m.Channels} channels.\n");
-            b.Append($"Needs Pedal Tracker {(m.FastTracker ? "2.4 or later, in FastTracker 1 mode" : "2.0 or later, in ProTracker mode")}. 1 row = 1 module row. Notes, commands, pattern numbers and wave numbers are the module's own; a letter after a pattern number marks a version of it.\n");
+            b.Append($"Needs Pedal Tracker {(m.Kind == Kind.S3m ? "2.1 or later, in Scream Tracker 3 mode" : m.FastTracker ? "2.4 or later, in FastTracker 1 mode" : "2.0 or later, in ProTracker mode")}. 1 row = 1 module row. Notes, commands, pattern numbers and wave numbers are the module's own; a letter after a pattern number marks a version of it.\n");
             foreach (var x in song.Machines) b.Append(x.Name).Append(": channel").Append(x.Channels.Length > 1 ? "s " : " ").Append(string.Join(" ", x.Channels.Select(c => c + 1))).Append('\n');
             var text = m.Samples.Select((s, i) => (s, i)).Where(q => q.s.Name.Length > 0).ToList();
             if (text.Count > 0) { b.Append("\nSample names (often the author's message):\n"); foreach (var q in text) b.Append($"{q.i + 1:00} {q.s.Name}\n"); }

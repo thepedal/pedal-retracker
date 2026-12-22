@@ -25,11 +25,19 @@ namespace PedalReTracker
             return 0;
         }
 
-        static string Text(byte[] b, int o, int n)
+        internal static string Text(byte[] b, int o, int n)
         {
             var s = Encoding.Latin1.GetString(b, o, n);
             int z = s.IndexOf('\0'); if (z >= 0) s = s.Substring(0, z);
             return new string(s.Select(c => c < 32 || (c >= 127 && c < 160) ? ' ' : c).ToArray()).Trim();
+        }
+
+        /// <summary>16 step sizes, then two steps to a byte.</summary>
+        internal static short[] Unpack(byte[] b, int at, int n)
+        {
+            var d = new short[n]; sbyte acc = 0;
+            for (int q = 0; q < n; q++) { acc = (sbyte)(acc + (sbyte)b[at + (b[at + 16 + q / 2] >> 4 * (q & 1) & 15)]); d[q] = (short)(acc << 8); }
+            return d;
         }
 
         public static Module Read(byte[] b, Report rep)
@@ -46,7 +54,7 @@ namespace PedalReTracker
 
             var m = new Module { Title = Text(b, 0, 20), Format = $"ProTracker module ({id})", Channels = ch };
             m.FastTracker = id[0] >= '0' && id[0] <= '9' || id.StartsWith("TDZ");       // FastTracker, TakeTracker and their like
-            m.Pan = Enumerable.Range(0, ch).Select(c => (c & 3) is 0 or 3 ? -1 : 1).ToArray();     // L R R L
+            m.Pan = Enumerable.Range(0, ch).Select(c => (c & 3) is 0 or 3 ? -1.0 : 1).ToArray();     // L R R L
 
             int len = b[950];
             if (len == 0 || len > 128) throw new ModuleException("The song length in the file is not valid.");
@@ -63,7 +71,7 @@ namespace PedalReTracker
             if (id == "M.K." && b[951] == 0 && b.Length == start + np * 2048 + sampleBytes && sampleBytes > 0)
             {
                 ch = m.Channels = 8; m.Format = "ProTracker module (M.K., 8 channels)"; m.FastTracker = true;
-                m.Pan = Enumerable.Range(0, ch).Select(c => (c & 3) is 0 or 3 ? -1 : 1).ToArray();
+                m.Pan = Enumerable.Range(0, ch).Select(c => (c & 3) is 0 or 3 ? -1.0 : 1).ToArray();
             }
             int patBytes = 64 * 4 * ch;
             int need = m.Orders.Max() + 1;
@@ -109,9 +117,8 @@ namespace PedalReTracker
                 var s = new Sample { Name = Text(b, h, 22), Volume = Math.Min(64, (int)b[h + 25]), Finetune = (b[h + 24] & 15) is var f && f > 7 ? f - 16 : f };
                 if (id == "M&K!") s.Finetune = (sbyte)b[h + 24] / -2.0;     // His Master's Noise: signed, upside down and half the size
                 s.Data = new short[have];
-                sbyte acc = 0;
-                for (int q = 0; q < have; q++)
-                    s.Data[q] = (short)((packed ? acc = (sbyte)(acc + (sbyte)b[at + 5 + (b[at + 21 + q / 2] >> 4 * (q & 1) & 15)]) : (sbyte)b[at + q]) << 8);
+                if (packed) s.Data = Unpack(b, at + 5, have);
+                else for (int q = 0; q < have; q++) s.Data[q] = (short)((sbyte)b[at + q] << 8);
                 if (ll > 2 && have > 0)
                 {
                     if (ls >= have) { ls = 0; ll = Math.Min(ll, have); }

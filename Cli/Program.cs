@@ -7,13 +7,13 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.1.2";
+    const string Version = "0.2.0";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
-  PedalReTracker song.mod [more.mod ...] [options]
-  (or drop .mod files, or a folder of them, onto PedalReTracker.exe)
+  PedalReTracker song.mod [more.s3m ...] [options]
+  (reads .mod and .s3m; or drop such files, or a folder of them, onto PedalReTracker.exe)
 
-  --layout pan        one Pedal Tracker for each side (default)
+  --layout pan        one Pedal Tracker for each side, or pan position (default)
   --layout channel    one Pedal Tracker for each channel, for mixing and effects
   --sound clean       plain playback (default)
   --sound amiga500    the Amiga 500's converter and filter
@@ -70,7 +70,7 @@ static class Program
     static bool IsMod(string f)
     {
         var n = Path.GetFileName(f);
-        return n.EndsWith(".mod", StringComparison.OrdinalIgnoreCase) || n.StartsWith("mod.", StringComparison.OrdinalIgnoreCase);   // Amiga files start with it
+        return n.EndsWith(".mod", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".s3m", StringComparison.OrdinalIgnoreCase) || n.StartsWith("mod.", StringComparison.OrdinalIgnoreCase);   // Amiga files start with it
     }
 
     static bool OwnsConsole() { try { return OperatingSystem.IsWindows() && !Console.IsInputRedirected && Console.CursorTop == 0; } catch { return false; } }

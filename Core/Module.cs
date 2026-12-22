@@ -14,9 +14,11 @@ namespace PedalReTracker
     {
         public int Note;        // semitones from C-0, plus 1; 0 = none; 255 = off
         public int Ins;         // 1-based; 0 = none
-        public int Cmd, Arg;
+        public int Cmd, Arg, Cmd2, Arg2;
+        public bool HasVol, HasPan;
+        public int Vol; public double Pan;      // volume column, 0-64; -1 left to 1 right
         public bool HasCmd => Cmd != 0 || Arg != 0;
-        public bool Empty => Note == 0 && Ins == 0 && !HasCmd;
+        public bool Empty => Note == 0 && Ins == 0 && !HasCmd && !HasVol && Cmd2 == 0;
     }
 
     public sealed class Sample
@@ -24,13 +26,18 @@ namespace PedalReTracker
         public string Name = "";
         public short[] Data = Array.Empty<short>();
         public int Volume = 64;             // 0-64
+        public int Rate;                    // Hz at C-4 (Scream Tracker); 0 = an Amiga sample, by Finetune
         public double Finetune;             // 1/8 semitones, -8 to 7
         public int LoopStart, LoopLength;   // frames; LoopLength 0 = no loop
         public bool PlayWholeFirst;         // ProTracker: a loop from 0 starts after one full pass
     }
 
+    public enum Kind { Mod, S3m }
+
     public sealed class Module
     {
+        public const int Skip = -1, End = -2;   // markers among the positions
+        public Kind Kind;
         public string Title = "", Format = "";
         public int Channels, Speed = 6, Tempo = 125, Restart;
         public bool FastTracker;                // made on a PC: no Amiga pitch limits
@@ -38,7 +45,10 @@ namespace PedalReTracker
         public List<Cell[,]> Patterns = new();  // [row, channel]
         public List<int> Orders = new();
         public List<Sample> Samples = new();
-        public int[] Pan;                       // -1 left, 0 centre, 1 right
+        public double[] Pan;                    // -1 left, 0 centre, 1 right
+        public bool[] Off;                      // channels that are switched off
+        public int GlobalVolume = 64;
+        public bool FastSlides;                 // volume slides run on the first tick too
     }
 
     /// <summary>What was dropped or approximated, grouped, with the first place each happened.</summary>

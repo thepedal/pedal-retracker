@@ -51,17 +51,18 @@ class P0 {
       var c=con[m.Element("Name").Value]; double p=V(c,"Pan")/16384.0*Math.PI/4; float amp=V(c,"Amp")/16384f; q.L=(float)(Math.Sqrt(2)*Math.Cos(p))*amp; q.R=(float)(Math.Sqrt(2)*Math.Sin(p))*amp; q.Out=new BinaryWriter(File.Create(Path.Combine(a[1],q.Name+".f32"))); L.Add(q); }
     int len=V(x,"SongEnd"), ls0=V(x,"LoopStart"); int passes=a.Length>3?int.Parse(a[3]):1; double asp=60.0*sr/(bpm*(double)tpb); int nb=bpm,ntp=tpb, spt=0, pit=0; var log=new StreamWriter(Path.Combine(a[1],"rows.txt")); long total=0; float peak=0;
     foreach(var q in L.Prepend(master)) foreach(var z in new[]{0}){}
-    int rowNo=0; var play=new Dictionary<Mach,(int start,int span,string pat)>();
+    int rowNo=0; int E(string k,int d)=>int.TryParse(Environment.GetEnvironmentVariable(k),out var v)?v:d;
+    int B=E("BUF",0),F=E("PHASE",0),SR=E("SUBRES",1); bool SUB=E("SUB",0)==1; int ib=E("BPM0",0); if(ib>0){bpm=nb=ib;asp=60.0*sr/(bpm*(double)tpb);} int spit=0,stp=0,srem=0,sn=Math.Max(1,(int)asp/260/SR); double sasp=(int)asp/(double)sn; len=Math.Min(len,E("LEN",len)); var play=new Dictionary<Mach,(int start,int span,string pat)>();
     for(int ps=0;ps<passes;ps++) for(pos=ps==0?int.Parse(Environment.GetEnvironmentVariable("START")??"0"):ls0;pos<len;pos++,rowNo++){
       log.WriteLine(total); pit=0; bool first=true;
       while(true){
         if(pit==0&&first) spt=(int)asp;
-        if(nb!=bpm||ntp!=tpb){ double o0=asp; bpm=nb;tpb=ntp; asp=60.0*sr/(bpm*(double)tpb); spt=(int)asp; pit=(int)(pit*asp/o0); }
-        int n=Math.Min(256,spt-pit); if(n<=0) break;
+        if(nb!=bpm||ntp!=tpb){ double o0=asp; bpm=nb;tpb=ntp; asp=60.0*sr/(bpm*(double)tpb); spt=(int)asp; pit=(int)(pit*asp/o0); sn=Math.Max(1,spt/260/SR); sasp=spt/(double)sn; spit=0; srem=0; stp=0; }
+        int n=Math.Min(256,spt-pit); if(B>0) n=Math.Min(n,B-(int)((total+F)%B)); if(SUB){ if(spit==0||stp<=0){ stp=(int)sasp; srem+=spt%sn; if(srem>=sn){srem-=sn;stp++;} } n=Math.Min(n,stp-spit); } if(n<=0) break;
         if(first) foreach(var q in L.Prepend(master)){ if(!play.TryGetValue(q,out var pl)||pos<pl.start||pos>=pl.start+pl.span){ var hit=q.Seq.Where(s=>s.Key<=pos&&pos<s.Key+s.Value.span).ToList(); if(hit.Count==0){play.Remove(q);continue;} pl=(hit[0].Key,hit[0].Value.span,hit[0].Value.pat); play[q]=pl; }
           if(pos-pl.start>=q.Pats[pl.pat].len) throw new Exception($"{q.Name} {pl.pat} {pos}"); var ev=q.Pats[pl.pat].rows[pos-pl.start]; if(ev!=null) foreach(var e in ev){ if(q==master){ if(e.col==1) nb=e.val; else if(e.col==2) ntp=e.val; } else Set(q,e.col,e.track,e.val); } }
         foreach(var q in L){ var mi=q.H.MasterInfo; mi.SamplesPerTick=spt; mi.PosInTick=pit; mi.BeatsPerMin=bpm; mi.TicksPerBeat=tpb; Array.Clear(q.Buf); var outs=new List<Sample[]>{q.Buf}; q.T.Work(outs,n,(WorkModes)3); for(int i=0;i<n;i++){ float l=q.Buf[i].L/32768f*q.L,r=q.Buf[i].R/32768f*q.R; q.Out.Write(l);q.Out.Write(r);} }
-        total+=n; pit+=n; first=false; if(pit>=spt) break; } }
+        total+=n; pit+=n; spit+=n; if(SUB&&spit>=stp) spit=0; if(pit>=spt) { } first=false; if(pit>=spt) break; } }
     log.WriteLine(total); log.Close(); foreach(var q in L) q.Out.Close(); Environment.Exit(0);
   }
   static void Set(Mach q,int col,int tr,int v){ if(col<q.Globals){ var p=(PropertyInfo)q.GP[col]; p.SetValue(q.T,p.PropertyType==typeof(bool)?v!=0:v); } else { var m=(MethodInfo)q.TP[col-q.Globals]; m.Invoke(q.T,new object[]{m.GetParameters()[0].ParameterType==typeof(Note)?new Note(v):(object)v,tr}); } }
