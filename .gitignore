@@ -5,3 +5,4 @@ tests/playback/ref
 dist/
 tests/playback/panref
 __pycache__/
+examples/*.bmxml
