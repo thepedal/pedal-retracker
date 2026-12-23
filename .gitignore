@@ -4,3 +4,4 @@ tests/playback/work*/
 tests/playback/ref
 dist/
 tests/playback/panref
+__pycache__/

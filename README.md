@@ -4,9 +4,9 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.5.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm` and Impulse Tracker `.it` files.**
+**Version 0.6.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm` and Impulse Tracker `.it` files.**
 It is a Windows, Linux or macOS command-line program. The songs need ReBuzz build 1850 or later and
-**Pedal Tracker 2.5.0** or later, or **2.6.0** or later for `.it`.
+**Pedal Tracker 2.5.0** or later, or **2.7.0** or later for `.it`.
 
 ## Use
 
@@ -76,23 +76,21 @@ Anything left out or approximated is listed after each file.
 
 ### Impulse Tracker
 
-**A track plays one note at a time.** Where an instrument's new note action lets the old note ring on
-under the next one, the old note stops instead. The program says so for each song it happens in.
-
 - Commands are the module's letters as numbers, 01 = A to 1A = Z. `1B` stands for two notes ReBuzz
   doesn't have: `00` note cut, `01` note fade.
 - The volume column's volumes go to the Volume column and its pans to the Pan column. Its slides,
   portamento and vibrato go to the second command column, or to the first where they must come first.
 - Envelopes, fade-outs, auto-vibrato, filter settings and sustain loops are inside the machines;
   nothing has to be loaded.
+- Notes ring on under the next one where their instrument's new note action says so, duplicate checks
+  and `S70` to `S76` included. Pedal Tracker does that itself, so each channel stays one track.
 - An instrument's first sample in use has the instrument's wave number. Its other samples, as in a
   drum kit, get other free waves. Notes are written at the pitch the instrument's key map gives them.
 - The pan of an instrument or sample holds for its note, and the next note goes back to the channel's.
 - `Vxx` and `Wxx` become the machines' Master parameter, a slide in two steps a row. A tempo slide
   (`T0x`, `T1x`) becomes one tempo a row that lasts just as long.
 - `Zxx` macros that set the filter are followed, also a module's own and those picked with `SFx`.
-- Left out: random volume and pan, surround (`S91` plays in the centre), macros that do other things,
-  and `S70` to `S76`.
+- Left out: random volume and pan, surround (`S91` plays in the centre), and macros that do other things.
 - `FF` can't be written beside a command, so an offset of `OFF` becomes `OFE`, and a slide of 15 fine steps 14.
 - Back-and-forth loops are written out, there and back; stereo samples are mixed to mono.
 
@@ -155,8 +153,8 @@ RT_MODS=/path/to/mods python3 flow.py
 python3 cmp.py
 ```
 
-`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm` and `retracker_it_test.it` are original
-modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py` and `make_test_it.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
+`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm`, `retracker_it_test.it` and `retracker_it_ring_test.it`
+are original modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py`, `make_test_it.py` and `make_test_ring.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
 
 ## Licence
 

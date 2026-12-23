@@ -23,7 +23,21 @@ namespace PedalReTracker
             public int Ins, Key, Wave, OurWave, Smp, SlideMem, Macro;     // Key: as in the pattern, 1-120; Wave: sounding; OurWave: the machine's last wave number
             public bool Playing; public ItInstrument Inst;
             public double Vol = 64, Chan = 64, Pan, PanBack = -1, Left, Env = 1;
+            public int NewNote, InsOf; public List<Ringing> Ringing = new();
             public int[] Real = new int[64], My = new int[64];      // memories, by letter; +32 for the second digit where the digits are apart
+        }
+
+        // A note that rings on under the ones after it.  Times are in ticks.
+        sealed class Ringing
+        {
+            public ItInstrument Inst; public int Ins, Key, Wave; public double Vol, Side, Left, Fade = 1; bool _fading, _off;
+            public void LetGo(bool fade)
+            {
+                if (!fade && !_off) { _off = true; Left = Math.Min(Left, Inst.Volume.Time(true)); }
+                if (fade || !Inst.Volume.On || Inst.Volume.LoopEnd >= 0) _fading = true;
+            }
+            public void Row(int ticks) { Left -= ticks; if (_fading) Fade -= ticks * Inst.Fadeout / 1024.0; }
+            public double Level => Left > 0 && Fade > 0 ? Vol * Fade : 0;
         }
 
         static readonly int[] ItPortaTable = { 0, 1, 4, 8, 16, 32, 64, 96, 128, 255 };
@@ -40,16 +54,24 @@ namespace PedalReTracker
             var mentioned = new HashSet<int>();
             foreach (var s in f.Sections) foreach (var r in s.Rows) for (int c = 0; c < ch; c++) mentioned.Add(m.Patterns[s.Pattern][r.Row, c].Ins);
             var free = new Queue<int>(Enumerable.Range(count + 1, Math.Max(0, 200 - count)).Concat(Enumerable.Range(1, Math.Min(200, count)).Where(i => !mentioned.Contains(i))));
-            var wave = new Dictionary<(int, int), int>(); var own = new HashSet<int>(); var what = new SortedDictionary<int, (Sample s, ItInstrument x, int ins)>(); int randoms = 0;
-            int WaveOf(int ins, int smp, string where)
+            var wave = new Dictionary<(int, int, int), int>(); var keys = new Dictionary<(int, int, int), List<int>>(); var own = new HashSet<int>(); var what = new SortedDictionary<int, (Sample s, ItInstrument x, int ins)>(); int randoms = 0;
+            int WaveOf(int ins, int smp, int key, string where)
             {
-                if (wave.TryGetValue((ins, smp), out int w)) return w;
+                // Where notes ring on until the same key comes again, two keys that play one note need waves of their own to tell them apart.
+                int twin = 0;
+                if (m.UseInstruments && m.ItInstruments[ins - 1].DupCheck == 1)
+                {
+                    var id = (ins, smp, m.ItInstruments[ins - 1].Notes[key - 1]);
+                    if (!keys.TryGetValue(id, out var l)) keys[id] = l = new();
+                    if (!l.Contains(key)) l.Add(key); twin = l.IndexOf(key);
+                }
+                if (wave.TryGetValue((ins, smp, twin), out int w)) return w;
                 if (ins <= 200 && own.Add(ins)) w = ins;
                 else if (free.Count > 0) w = free.Dequeue();
                 else { rep.Add("The song uses more samples than ReBuzz has waves; some notes play another sample of their instrument", where); return Math.Min(ins, 200); }
                 var x = m.UseInstruments ? m.ItInstruments[ins - 1] : null;
                 if (x != null && (x.RandomVolume > 0 || x.RandomPan > 0)) randoms++;
-                what[w] = (m.Samples[smp - 1], x, ins); return wave[(ins, smp)] = w;
+                what[w] = (m.Samples[smp - 1], x, ins); return wave[(ins, smp, twin)] = w;
             }
             // What a key plays: the note that sounds and the sample; sample 0 = nothing there.
             (int note, int smp) Map(int ins, int key)
@@ -69,7 +91,7 @@ namespace PedalReTracker
                     var s = f.Sections[si]; var a = new Cell[s.Rows.Count, ch]; res.Add(a); var here = new double[s.Rows.Count, ch]; at.Add(here);
                     for (int r = 0; r < s.Rows.Count; r++)
                     {
-                        var pr = s.Rows[r]; double left = 0, right = 0;
+                        var pr = s.Rows[r]; double left = 0, right = 0, ringL = 0, ringR = 0;
                         for (int c = 0; c < ch; c++)
                         {
                             if (m.Off[c]) continue;
@@ -92,9 +114,11 @@ namespace PedalReTracker
                             double v = Math.Max(before, t.Left > 0 ? t.Vol * t.Env : 0) / 64 * t.Chan / 64; t.Left -= pr.Speed * 2.5 / pr.Tempo;
                             if (t.Wave > 0) v *= Top(what[t.Wave].s) * ItLevel(what[t.Wave].s, what[t.Wave].x) / 8192.0;
                             double x = Math.Max(Math.Abs(start / 128 - 1), Math.Abs(t.Pan / 128 - 1)) * sep; bool l = start + t.Pan < 256;
+                            foreach (var q in t.Ringing) { double y = Math.Clamp(q.Side * sep, -1, 1); ringL += Math.Pow(q.Level * (1 - y), 2); ringR += Math.Pow(q.Level * (1 + y), 2); q.Row(pr.Speed); }
+                            t.Ringing.RemoveAll(q => q.Level <= 0);
                             left += v * (l ? 1 + x : start + t.Pan == 256 ? 1 : 1 - x); right += v * (l ? 1 - x : start + t.Pan == 256 ? 1 : 1 + x);
                         }
-                        peak = Math.Max(peak, Math.Max(left, right) * pr.Global / 64);
+                        peak = Math.Max(peak, Math.Max(left + Math.Sqrt(ringL), right + Math.Sqrt(ringR)) * pr.Global / 64);       // notes ringing on don't peak together
                     }
                 }
                 _moved = moved; pans |= moved.Any(q => q);
@@ -122,7 +146,7 @@ namespace PedalReTracker
                 {
                     var (pn, smp) = Map(t.Ins, note);
                     if (smp == 0) { k = default; return 0; }        // nothing on that key: the whole cell is ignored
-                    int w = WaveOf(t.Ins, smp, where);
+                    int w = WaveOf(t.Ins, smp, note, where);
                     if (ItPorta(k) && t.Playing && t.Left > 0)
                     {
                         // The sample stays.  Its note is moved so that the pitch comes out right for samples tuned differently.
@@ -137,11 +161,11 @@ namespace PedalReTracker
                         }
                         return 0;
                     }
-                    if (t.Playing && t.Left > 0 && t.Inst != null && t.Inst.NewNote != 0) rep.Add("New note actions are left out: a note that should ring on under the next one stops there", where);
+                    RingOn(t, note, w, pr.Tempo / 2.5);
                     t.Key = note; k.Note = pn; t.Smp = smp;
                     if (ins > 0) { k.Ins = w; t.Vol = what[w].s.Volume; }
                     else if (t.OurWave != w) { k.Ins = w; if (!k.HasVol || k.Vol > 64) { k.VolSet = true; k.VolTo = (int)Math.Round(t.Vol); } }      // a wave number resets the volume
-                    t.Wave = t.OurWave = w; t.Playing = true; t.Inst = what[w].x;
+                    t.Wave = t.OurWave = w; t.Playing = true; t.Inst = what[w].x; t.NewNote = t.Inst?.NewNote ?? 0; t.InsOf = t.Ins;
                     var sm = what[w].s; t.Left = Length(sm, pn);
                     t.Env = t.Inst != null && t.Inst.Volume.On ? t.Inst.Volume.Points.Where((_, i) => i % 2 == 1).Max() / 64.0 : 1;
                     // A pan of the sample or instrument holds for this note; the next one starts from the channel's own again.
@@ -157,7 +181,7 @@ namespace PedalReTracker
                     var (_, smp) = Map(t.Ins, t.Key);
                     if (smp > 0)
                     {
-                        int w = WaveOf(t.Ins, smp, where);
+                        int w = WaveOf(t.Ins, smp, t.Key, where);
                         if (w == t.OurWave) k.Ins = w; else if (!k.HasVol || k.Vol > 64) Volume(ref k, t, what[w].s);
                         t.Vol = what[w].s.Volume;
                     }
@@ -165,6 +189,20 @@ namespace PedalReTracker
                 if (note == 255 && (t.Inst == null || !t.Inst.Volume.On || t.Inst.Volume.LoopEnd >= 0) && t.Inst?.Fadeout > 0 || note == ItReader.Fade && t.Inst?.Fadeout > 0)
                     t.Left = Math.Min(t.Left, 1024.0 / t.Inst.Fadeout * 0.02 * 2);
                 return 0;
+            }
+            // The machine lets notes ring on by itself; here it only matters how loud they can get.
+            void RingOn(ItChannel t, int key, int w, double ticks)
+            {
+                bool Same(ItInstrument x, int ins, int k0, int w0) => x != null && ins == t.Ins && x.DupCheck switch { 1 => k0 == key, 2 => w0 == w, 3 => true, _ => false };
+                foreach (var q in t.Ringing.ToArray())
+                    if (Same(q.Inst, q.Ins, q.Key, q.Wave)) { if (q.Inst.DupAction == 0) t.Ringing.Remove(q); else q.LetGo(q.Inst.DupAction == 2); }
+                if (!t.Playing || t.Left <= 0 || t.Inst == null || t.NewNote == 0 || t.Vol <= 0) return;
+                bool dup = Same(t.Inst, t.InsOf, t.Key, t.Wave);
+                if (dup && t.Inst.DupAction == 0) return;
+                var n = new Ringing { Inst = t.Inst, Ins = t.InsOf, Key = t.Key, Wave = t.Wave, Side = t.Pan / 128 - 1, Left = Math.Min(t.Left * ticks, t.Inst.Volume.Time(false)), Vol = t.Vol / 64 * t.Env * t.Chan / 64 * Top(what[t.Wave].s) * ItLevel(what[t.Wave].s, t.Inst) / 8192.0 };
+                if (dup) n.LetGo(t.Inst.DupAction == 2);
+                if (t.NewNote >= 2) n.LetGo(t.NewNote == 3);
+                t.Ringing.Add(n);
             }
             static double Length(Sample s, int note) => s.Data.Length == 0 ? 0 : s.LoopLength > 0 || s.SusEnd > 0 ? 1e9 : s.Data.Length / Math.Max(1, s.Rate * Math.Pow(2, (note - 61) / 12.0));
             static void Volume(ref Cell k, ItChannel t, Sample s) { k.VolSet = true; k.VolTo = s.Volume; }
@@ -232,7 +270,11 @@ namespace PedalReTracker
                     switch (x)
                     {
                         case 0x1: case 0x3: case 0x4: case 0x5: case 0xA: case 0xC: case 0xD: break;
-                        case 0x7: gone = y < 7 || y > 12; if (y < 7) rep.Add("New note actions (S70 to S76) are left out", at); break;
+                        case 0x7:
+                            gone = y > 12 || y < 7 && !m.UseInstruments;
+                            if (gone) break;
+                            if (y == 0) t.Ringing.Clear(); else if (y < 3) foreach (var q in t.Ringing) q.LetGo(y == 2); else if (y < 7) t.NewNote = y - 3;
+                            break;
                         case 0x8: t.PanBack = -1; t.Pan = y * 17; gone = !native; break;
                         case 0x9: gone = true; if (y == 1) { t.PanBack = -1; t.Pan = 128; setPan = true; k.Pan = 128; rep.Add("Surround (S91) plays in the centre", at); } break;
                         case 0xF: gone = true; t.Macro = y; break;
@@ -301,7 +343,7 @@ namespace PedalReTracker
                 b.Append("<XmInstrument>"); El("Wave", w); El("It", 1); El("Group", ins); El("Level", ItLevel(s, i));
                 Env("Envelope", x.Volume, ""); Env("PanEnvelope", x.Pan, "Pan"); Env("PitchEnvelope", x.Pitch, "Pitch");
                 El("PitchIsFilter", x.PitchIsFilter ? 1 : 0); El("VolCarry", x.Volume.Carry ? 1 : 0); El("PanCarry", x.Pan.Carry ? 1 : 0); El("PitchCarry", x.Pitch.Carry ? 1 : 0);
-                El("Fadeout", x.Fadeout); El("Cutoff", x.Cutoff); El("Resonance", x.Resonance);
+                El("NewNote", x.NewNote); El("DupCheck", x.DupCheck); El("DupAction", Math.Min(2, x.DupAction)); El("Fadeout", x.Fadeout); El("Cutoff", x.Cutoff); El("Resonance", x.Resonance);
                 El("VibType", s.VibType); El("VibSweep", s.VibSweep); El("VibDepth", s.VibDepth); El("VibRate", s.VibRate);
                 if (s.SusEnd > s.SusStart) { El("WaveSusStart", s.SusStart); El("WaveSusEnd", s.SusEnd); El("WaveSusPing", s.SusPing ? 1 : 0); }
                 b.Append("</XmInstrument>");

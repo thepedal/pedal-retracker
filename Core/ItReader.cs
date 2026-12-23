@@ -14,6 +14,8 @@ namespace PedalReTracker
         public int LoopStart = -1, LoopEnd = -1, SusStart = -1, SusEnd = -1;
         public bool Carry;
         public bool On => Points.Length > 0;
+        /// <summary>For a volume envelope: about how many ticks a note lasts, held or let go.</summary>
+        public double Time(bool letGo) => !On || LoopEnd >= 0 || (SusStart >= 0 && !letGo) ? 1e9 : Points[^2] + (Points[^1] > 0 ? 100 : 0);
     }
 
     public sealed class ItInstrument
