@@ -189,11 +189,12 @@ namespace PedalReTracker
         {
             p.At = at; p.Separation = o.Separation;
             var use = Enumerable.Range(0, m.Channels).Where(c => notes[c] > 0).ToArray();
-            for (int i = 0; i < use.Length; i += MaxTracks) p.Groups.Add(new Placement.Group { Name = "Tracker" + (i > 0 ? $"_{i / MaxTracks + 1}" : ""), Channels = use.Skip(i).Take(MaxTracks).ToArray() });
+            int size = o.Layout == Layout.Channel ? 1 : MaxTracks;
+            for (int i = 0; i < use.Length; i += size) p.Groups.Add(new Placement.Group { Name = size == 1 ? $"Ch{use[i] + 1:00}_{Side(m.Pan[use[i]])}" : "Tracker" + (i > 0 ? $"_{i / size + 1}" : ""), Channels = use.Skip(i).Take(size).ToArray() });
             foreach (var s in f.Sections)
             {
                 var w = new int[s.Rows.Count, m.Channels];
-                for (int r = 0; r < s.Rows.Count; r++) for (int c = 0; c < m.Channels; c++) w[r, c] = Array.IndexOf(use, c) is var k && k >= 0 ? k / MaxTracks : -1;
+                for (int r = 0; r < s.Rows.Count; r++) for (int c = 0; c < m.Channels; c++) w[r, c] = Array.IndexOf(use, c) is var k && k >= 0 ? k / size : -1;
                 p.Where.Add(w);
             }
             return p;

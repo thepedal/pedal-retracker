@@ -7,11 +7,11 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.4.0";
+    const string Version = "0.5.0";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
   PedalReTracker song.mod [more.s3m ...] [options]
-  (reads .mod, .s3m and .xm; or drop such files, or a folder of them, onto PedalReTracker.exe)
+  (reads .mod, .s3m, .xm and .it; or drop such files, or a folder of them, onto PedalReTracker.exe)
 
   --layout track      one Pedal Tracker for up to 16 channels; its tracks pan themselves (default)
   --layout pan        one Pedal Tracker for each side, or pan position
@@ -71,7 +71,7 @@ static class Program
     static bool IsMod(string f)
     {
         var n = Path.GetFileName(f);
-        return n.EndsWith(".mod", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".s3m", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".xm", StringComparison.OrdinalIgnoreCase) || n.StartsWith("mod.", StringComparison.OrdinalIgnoreCase);   // Amiga files start with it
+        return n.EndsWith(".mod", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".s3m", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".xm", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".it", StringComparison.OrdinalIgnoreCase) || n.StartsWith("mod.", StringComparison.OrdinalIgnoreCase);   // Amiga files start with it
     }
 
     static bool OwnsConsole() { try { return OperatingSystem.IsWindows() && !Console.IsInputRedirected && Console.CursorTop == 0; } catch { return false; } }

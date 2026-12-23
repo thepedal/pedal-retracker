@@ -4,13 +4,13 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.4.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m` and FastTracker 2 `.xm` files.** It is a Windows, Linux or macOS
-command-line program; the songs need ReBuzz build 1850 or later and
-**Pedal Tracker 2.5.0** or later.
+**Version 0.5.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm` and Impulse Tracker `.it` files.**
+It is a Windows, Linux or macOS command-line program. The songs need ReBuzz build 1850 or later and
+**Pedal Tracker 2.5.0** or later, or **2.6.0** or later for `.it`.
 
 ## Use
 
-Drop `.mod`, `.s3m` and `.xm` files, or a folder of them, onto `PedalReTracker.exe`. The songs
+Drop `.mod`, `.s3m`, `.xm` and `.it` files, or a folder of them, onto `PedalReTracker.exe`. The songs
 appear next to the modules. Or from a command line:
 
 ```
@@ -74,6 +74,28 @@ Anything left out or approximated is listed after each file.
 - The level leaves room for every channel at its loudest, so a song can come out quiet. Turn up the Master.
 - Back-and-forth loops are written out, there and back; stereo samples are mixed to mono.
 
+### Impulse Tracker
+
+**A track plays one note at a time.** Where an instrument's new note action lets the old note ring on
+under the next one, the old note stops instead. The program says so for each song it happens in.
+
+- Commands are the module's letters as numbers, 01 = A to 1A = Z. `1B` stands for two notes ReBuzz
+  doesn't have: `00` note cut, `01` note fade.
+- The volume column's volumes go to the Volume column and its pans to the Pan column. Its slides,
+  portamento and vibrato go to the second command column, or to the first where they must come first.
+- Envelopes, fade-outs, auto-vibrato, filter settings and sustain loops are inside the machines;
+  nothing has to be loaded.
+- An instrument's first sample in use has the instrument's wave number. Its other samples, as in a
+  drum kit, get other free waves. Notes are written at the pitch the instrument's key map gives them.
+- The pan of an instrument or sample holds for its note, and the next note goes back to the channel's.
+- `Vxx` and `Wxx` become the machines' Master parameter, a slide in two steps a row. A tempo slide
+  (`T0x`, `T1x`) becomes one tempo a row that lasts just as long.
+- `Zxx` macros that set the filter are followed, also a module's own and those picked with `SFx`.
+- Left out: random volume and pan, surround (`S91` plays in the centre), macros that do other things,
+  and `S70` to `S76`.
+- `FF` can't be written beside a command, so an offset of `OFF` becomes `OFE`, and a slide of 15 fine steps 14.
+- Back-and-forth loops are written out, there and back; stereo samples are mixed to mono.
+
 ## Reads
 
 **`.mod`:** `M.K.`, `M!K!`, `M&K!`, `N.T.`, `FLT4`, `FLT8`, `4CHN` to `9CHN`, `10CH` to `32CH`,
@@ -84,6 +106,9 @@ Grave, and ModPlug's ADPCM-packed samples.
 
 **`.xm`:** versions 1.02 to 1.04, up to 128 channels, 8 and 16 bit and ADPCM-packed samples.
 
+**`.it`:** Impulse Tracker 1.00 to 2.15 and files other trackers saved as such, up to 64 channels, with or
+without instruments, 8 and 16 bit, IT 2.14 and 2.15 compressed and ADPCM-packed samples.
+
 Not read: 15-sample Soundtracker files, `FEST`, packed modules.
 
 ## Known differences
@@ -92,7 +117,7 @@ Not read: 15-sample Soundtracker files, `FEST`, packed modules.
 - BPM is a whole number, so odd speeds (5, 7, 9) can be a fraction of a percent off.
 - `F00` stops the song, as in ProTracker. OpenMPT plays on.
 - A sample number on its own, without a note, changes the volume but not the
-  sample that is sounding, and does not restart one that has ended.
+  sample that is sounding, and does not restart one that has ended. In `.it` files it does both.
 - ReBuzz applies a tempo change a moment into its row, so a song whose speed changes every row or two runs up to 2 % fast.
 
 ## Build
@@ -125,10 +150,13 @@ python3 cmp.py
 export EXT=.xm WORK=work_xm                                  # .xm
 RT_MODS=/path/to/mods python3 flow.py
 python3 cmp.py
+export EXT=.it WORK=work_it                                  # .it
+RT_MODS=/path/to/mods python3 flow.py
+python3 cmp.py
 ```
 
-`examples/retracker_test.mod`, `retracker_s3m_test.s3m` and `retracker_xm_test.xm` are original modules from
-`tests/make_test_mod.py`, `make_test_s3m.py` and `make_test_xm.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
+`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm` and `retracker_it_test.it` are original
+modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py` and `make_test_it.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
 
 ## Licence
 

@@ -12,6 +12,7 @@ namespace PedalReTracker
         public int Row;                 // in the module's pattern
         public bool Repeat;             // an extra row made by a pattern delay
         public int Speed, Tempo; public double Global;    // in force on this row
+        public bool Say;                // the speed differs from the row before, and no command in the pattern says so
         public int SpeedChannel = -1;   // the channel whose speed command won, if there is one here
     }
 
@@ -25,12 +26,13 @@ namespace PedalReTracker
     {
         public List<Section> Sections = new();
         public int Length, LoopStart;
+        public HashSet<int> Reached = new();
         public bool Loops = true;
         public double Seconds;
         public bool SpeedVaries, TempoVaries, GlobalVaries;
     }
 
-    public static class Flattener
+    public static partial class Flattener
     {
         const int MaxRows = 100_000;
 
@@ -90,12 +92,12 @@ namespace PedalReTracker
 
         public static FlatSong Run(Module m, Report rep)
         {
+            if (m.Kind == Kind.It) return Finish(m, RunIt(m), rep);
             var f = new FlatSong(); bool xm = m.Kind == Kind.Xm, mod = m.Kind != Kind.S3m;      // mod: ProTracker's rules, most of which FastTracker 2 shares
             int ch = m.Channels, ord = 0, row = 0, speed = m.Speed, tempo = m.Tempo, brk = 0; double global = m.GlobalVolume;
             // ProTracker loops each channel on its own; Scream Tracker has one loop for all of them.
             var loopRow = new int[mod ? ch : 1]; var loopLeft = new int[loopRow.Length]; var mem = new int[ch];
             var visited = new Dictionary<(int, int, string), int>();   // the state of the pattern loops counts too
-            var reached = new HashSet<int>();
             Section sec = null;
 
             int Real(int o)
@@ -122,7 +124,7 @@ namespace PedalReTracker
                 }
                 var pat = m.Patterns[pn] ??= new Cell[64, ch];
                 int rows = pat.GetLength(0); if (row >= rows) row = 0;
-                reached.Add(ord);
+                f.Reached.Add(ord);
                 if (sec == null) f.Sections.Add(sec = new Section { Order = ord, Pattern = pn, Start = f.Length });
                 visited[here] = f.Length;
 
@@ -183,11 +185,16 @@ namespace PedalReTracker
                 }
             }
 
+            return Finish(m, f, rep);
+        }
+
+        static FlatSong Finish(Module m, FlatSong f, Report rep)
+        {
             var a0 = f.Sections[0].Rows[0];
             foreach (var s in f.Sections)
                 foreach (var r in s.Rows) { f.SpeedVaries |= r.Speed != a0.Speed; f.TempoVaries |= r.Tempo != a0.Tempo; f.GlobalVaries |= r.Global != a0.Global; }
             var miss = new List<int>();
-            for (int i = 0; i < m.Orders.Count; i++) if (m.Orders[i] >= 0 && !reached.Contains(i)) miss.Add(i);
+            for (int i = 0; i < m.Orders.Count; i++) if (m.Orders[i] >= 0 && !f.Reached.Contains(i)) miss.Add(i);
             if (miss.Count > 0)
                 rep.Add($"Positions never reached when played from the start, so not converted: {Ranges(miss)}");
             return f;
