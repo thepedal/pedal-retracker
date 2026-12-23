@@ -19,6 +19,8 @@ namespace PedalReTracker
     {
         public sealed class Group { public string Name; public double Pan; public int[] Channels; }
         public List<Group> Groups = new();
+        // One machine for up to 16 channels: the tracks pan themselves.  Each channel's pan, row by row; otherwise null.
+        public List<double[,]> At; public bool Follow; public int Separation = 100;     // Follow: the module's pan commands stay
         public List<int[,]> Where = new();                  // [section][row, channel] = group, -1 = nowhere
         public double Peak; public string Data;             // .xm: the song's loudest point; the instruments' settings
         public List<(int section, int row, int channel, int group)> Cuts = new();   // a channel leaves a machine: stop its note there
@@ -57,7 +59,9 @@ namespace PedalReTracker
                         if (g < 0) { a[r, c] = default; continue; }
                         if (g != last[c]) { if (last[c] >= 0) place.Cuts.Add((si, r, c, last[c])); last[c] = g; }
                         if (!ours.TryGetValue((c, g), out var my)) ours[(c, g)] = my = new Memory();
-                        Command(m, ref k, real[c], my, pr, c, at, rep);
+                        bool own = k.HasPan && !(k.Cmd == 0x18 || k.Cmd == 0x13 && k.Arg >> 4 == 8);      // a pan in the volume column has no command
+                        Command(m, ref k, real[c], my, pr, c, at, rep, place.At != null && place.Separation == 100);
+                        k.HasPan &= own || place.Separation < 100;
                         a[r, c] = k;
                     }
                 }
@@ -65,7 +69,7 @@ namespace PedalReTracker
             return res;
         }
 
-        static void Command(Module m, ref Cell k, Memory real, Memory my, PlayedRow pr, int c, string at, Report rep)
+        static void Command(Module m, ref Cell k, Memory real, Memory my, PlayedRow pr, int c, string at, Report rep, bool pan)
         {
             int cmd = k.Cmd, a = k.Arg;
             if (a > 0) real.Last = a;
@@ -75,11 +79,13 @@ namespace PedalReTracker
             switch (cmd)
             {
                 case 0x01: gone = a == 0 || c != pr.SpeedChannel; break;
-                case 0x02: case 0x03: case 0x14: case 0x16: case 0x18: gone = true; break;
+                case 0x18: gone = !pan || a > 0x80 && a != 0xA4; break;
+                case 0x02: case 0x03: case 0x14: case 0x16: gone = true; break;
                 case 0x13:
                     switch (x)
                     {
-                        case 0x0: case 0x8: case 0xB: case 0xE: gone = true; break;
+                        case 0x8: gone = !pan; break;
+                        case 0x0: case 0xB: case 0xE: gone = true; break;
                         case 0x1: gone = true; if (y != 0) drop = "Glissando (S1x) is not supported in Pedal Tracker's Scream Tracker 3 mode"; break;
                         case 0x2: case 0x3: case 0x4: case 0xC: case 0xD: break;
                         default: gone = true; drop = $"S{x:X}x is not supported by Pedal Tracker"; break;
@@ -137,17 +143,19 @@ namespace PedalReTracker
             int ch = m.Channels; var p = new Placement();
             int Key(double pan) { int q = (int)Math.Round((pan + 1) * 15); return q is >= 14 and <= 16 ? Mid : q; }     // S87 and S88 both mean centre
             var want = m.Pan.Select(Key).ToArray(); var now = Enumerable.Repeat(None, ch).ToArray(); var notes = new int[ch];
-            var keys = new List<int[,]>();
+            var keys = new List<int[,]>(); var exact = (double[])m.Pan.Clone(); var at = new List<double[,]>(); if (o.Layout == Layout.Track) rep = new Report();      // nothing to approximate
 
             foreach (var s in f.Sections)
             {
-                var w = new int[s.Rows.Count, ch]; keys.Add(w);
+                var w = new int[s.Rows.Count, ch]; keys.Add(w); var e = new double[s.Rows.Count, ch]; at.Add(e);
                 for (int r = 0; r < s.Rows.Count; r++)
                     for (int c = 0; c < ch; c++)
                     {
                         var k = m.Patterns[s.Pattern][s.Rows[r].Row, c];
                         bool note = !s.Rows[r].Repeat && k.Note is > 0 and < 255;
                         if (note) notes[c]++;
+                        if (k.HasPan) exact[c] = k.Pan;
+                        e[r, c] = exact[c];
                         if (k.HasPan)
                         {
                             int q = Key(k.Pan);
@@ -160,6 +168,7 @@ namespace PedalReTracker
                         w[r, c] = now[c];
                     }
             }
+            if (o.Layout == Layout.Track) return Tracks(m, f, o, p, at, notes);
             Backfill(keys, ch);
 
             var seen = new SortedSet<int>(); foreach (var w in keys) foreach (int q in w) if (q != None) seen.Add(q);
@@ -173,6 +182,21 @@ namespace PedalReTracker
             }
 
             return Group(m, o, p, keys, notes, map, q => q == Mid ? 0 : q / 15.0 - 1);
+        }
+
+        // One machine for every 16 channels that play.
+        static Placement Tracks(Module m, FlatSong f, Options o, Placement p, List<double[,]> at, int[] notes)
+        {
+            p.At = at; p.Separation = o.Separation;
+            var use = Enumerable.Range(0, m.Channels).Where(c => notes[c] > 0).ToArray();
+            for (int i = 0; i < use.Length; i += MaxTracks) p.Groups.Add(new Placement.Group { Name = "Tracker" + (i > 0 ? $"_{i / MaxTracks + 1}" : ""), Channels = use.Skip(i).Take(MaxTracks).ToArray() });
+            foreach (var s in f.Sections)
+            {
+                var w = new int[s.Rows.Count, m.Channels];
+                for (int r = 0; r < s.Rows.Count; r++) for (int c = 0; c < m.Channels; c++) w[r, c] = Array.IndexOf(use, c) is var k && k >= 0 ? k / MaxTracks : -1;
+                p.Where.Add(w);
+            }
+            return p;
         }
 
         // The machines, one for each pan position, and who plays where.
@@ -256,6 +280,7 @@ namespace PedalReTracker
                             }
                         }
                         double v = Math.Max(was, left[c] > 0 ? amp[c] : 0), pan = p.Groups[g].Pan * sep; left[c] -= secs;
+                        if (p.At != null) { pan = p.At[si][r, c] * sep; l += v * (1 - pan); rt += v * (1 + pan); continue; }
                         l += v * Math.Sqrt(2) * Math.Cos((1 + pan) * Math.PI / 4); rt += v * Math.Sqrt(2) * Math.Sin((1 + pan) * Math.PI / 4);
                     }
                     peak = Math.Max(peak, Math.Max(l, rt) * pr.Global / 64.0);

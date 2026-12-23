@@ -103,12 +103,13 @@ namespace PedalReTracker
                         else if (chosen > 0) k.Ins = my.Wave = WaveOf(t.Ins, t.Key > 0 ? t.Key : note ? k.Note : 49, at);
 
                         XmLevel(t, k, fires, chosen > 0, pr.Speed, what);
-                        XmCommand(ref k, t.Real, my.Mem, pr, c, at, rep);
+                        XmCommand(ref k, t.Real, my.Mem, pr, c, at, rep, place.At != null);
                         a[r, c] = k;
 
                         double v = Math.Max(before, t.Left > 0 ? t.Vol * t.Env : 0) / 64; t.Left -= pr.Speed * 2.5 / pr.Tempo;
                         if (t.Sounding > 0) v *= Top(what[t.Sounding].s);
-                        left += v * side[g].l; right += v * side[g].r;
+                        var here = place.At != null ? XmGains(place.At[si][r, c]) : side[g];
+                        left += v * here.l; right += v * here.r;
                     }
                     peak = Math.Max(peak, Math.Max(left, right) * pr.Global / 64);
                 }
@@ -116,8 +117,8 @@ namespace PedalReTracker
             place.Peak = Math.Max(peak, 0.25);
             used = new SortedSet<int>(what.Keys);
             m.Samples = Enumerable.Range(1, used.Count > 0 ? used.Max : 0).Select(i => what.TryGetValue(i, out var x) ? x.s : new Sample()).ToList();
-            if (what.Values.Any(x => x.x != null && x.x.PanEnvelope)) rep.Add("Pan envelopes do not move the sound; their average position is used: instruments " + string.Join(", ", Enumerable.Range(1, count).Where(i => m.Instruments[i - 1].PanEnvelope && mentioned.Contains(i))));
-            place.Data = XmData(what);
+            if (place.At == null && what.Values.Any(x => x.x != null && x.x.PanEnvelope)) rep.Add("Pan envelopes do not move the sound; their average position is used: instruments " + string.Join(", ", Enumerable.Range(1, count).Where(i => m.Instruments[i - 1].PanEnvelope && mentioned.Contains(i))));
+            place.Data = XmData(what, place.At != null);
             return res;
         }
 
@@ -164,7 +165,7 @@ namespace PedalReTracker
             t.Vol = Math.Clamp(v, 0, 64);
         }
 
-        static void XmCommand(ref Cell k, int[] real, int[] my, PlayedRow pr, int c, string at, Report rep)
+        static void XmCommand(ref Cell k, int[] real, int[] my, PlayedRow pr, int c, string at, Report rep, bool pan)
         {
             // 0 = the last one.  Only where the machine would remember another value is it written out.
             int Recall(M i, int v)
@@ -192,7 +193,7 @@ namespace PedalReTracker
                         if (Differ(M.VibSpeed) || d == 0 && Differ(M.VibDepth)) { if (d > 0) Set(M.VibDepth, d); second = 0x4; arg2 = Now(M.VibSpeed) << 4 | Now(M.VibDepth); }
                         else { if (d > 0) Set(M.VibDepth, d); vol = v; }
                         break;
-                    case 0xC: case 0xD: case 0xE: if (cmd == 0x1B) vol = v; break;     // pan; but R looks at it
+                    case 0xC: case 0xD: case 0xE: if (pan || cmd == 0x1B) vol = v; break;     // pan; but R looks at it
                     case 0xF:
                         if (d == 0 && Differ(M.Porta)) { second = 0x3; arg2 = Now(M.Porta); }
                         else { if (d > 0) Set(M.Porta, d * 16); vol = v; }
@@ -236,6 +237,7 @@ namespace PedalReTracker
                     break;
                 case 0xF: gone = a == 0 || c != pr.SpeedChannel; break;
                 case 0x14: case 0x15: break;
+                case 0x8: case 0x19: gone = !pan; break;
                 case 0x1B: a = Recall(M.RetrigVol, x) << 4 | Recall(M.Retrig, y); break;
                 case 0x1D: a = Recall(M.Tremor, a); break;
                 case 0x21:
@@ -249,7 +251,7 @@ namespace PedalReTracker
             // Pattern columns stop at FE.  Where x wins over y the same slide has another spelling.
             if (a == 255)
             {
-                a = cmd is 0x5 or 0x6 or 0xA ? 0xF0 : 254;
+                a = cmd is 0x5 or 0x6 or 0xA or 0x19 ? 0xF0 : 254;
                 if (cmd == 0x9) rep.Add("A sample offset of FF became FE, the highest a pattern can hold", at);
             }
             k.Cmd = cmd; k.Arg = a;
@@ -282,9 +284,10 @@ namespace PedalReTracker
             var pan = Enumerable.Repeat(128, ch).ToArray(); var own = Enumerable.Repeat(128, ch).ToArray(); var ins = new int[ch]; var mem = new int[ch]; var shift = new double[ch];
             int Heard(int c) => Key((int)Math.Round(Math.Clamp(pan[c] + shift[c] * (128 - Math.Abs(pan[c] - 128)), 0, 255)));
             var now = Enumerable.Repeat(None, ch).ToArray(); var notes = new int[ch]; var weight = new SortedDictionary<int, double>(); var home = new Dictionary<(int, int), int>();
+            var heard = new List<double[,]>(); if (o.Layout == Layout.Track) rep = new Report();      // nothing to approximate
             foreach (var s in f.Sections)
             {
-                var w = new int[s.Rows.Count, ch]; keys.Add(w);
+                var w = new int[s.Rows.Count, ch]; keys.Add(w); var e = new double[s.Rows.Count, ch]; heard.Add(e);
                 for (int r = 0; r < s.Rows.Count; r++)
                     for (int c = 0; c < ch; c++)
                     {
@@ -312,9 +315,10 @@ namespace PedalReTracker
                         if (k.Cmd == 0x19) { if (k.Arg > 0) mem[c] = k.Arg; slide += mem[c] > 15 ? mem[c] >> 4 : -mem[c]; }
                         pan[c] = Math.Clamp(pan[c] + slide * ticks, 0, 255);
                         if (now[c] != None && Heard(c) != was) rep.Add("Panning while a note sounds takes effect at the channel's next note", $"pattern {s.Pattern} row {pr.Row} channel {c + 1}");
-                        w[r, c] = now[c];
+                        w[r, c] = now[c]; e[r, c] = Math.Clamp((pan[c] + shift[c] * (128 - Math.Abs(pan[c] - 128)) - 128) / 128, -1, 1);
                     }
             }
+            if (o.Layout == Layout.Track) return Tracks(m, f, o, p, heard, notes);
             Backfill(keys, ch);
 
             if (o.Layout == Layout.Channel)
@@ -344,17 +348,23 @@ namespace PedalReTracker
 
         // ── Instruments ──────────────────────────────────────────────────────
         // The machine's own data, as ReBuzz saves it: 2, the length, then Pedal Tracker's state in XML.
-        static string XmData(SortedDictionary<int, (Sample s, Instrument x)> what)
+        static string XmData(SortedDictionary<int, (Sample s, Instrument x)> what, bool pan)
         {
             var b = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?><TrackerState><Instruments>");
-            foreach (var (w, (_, x)) in what)
+            foreach (var (w, (smp, x)) in what)
             {
-                if (x == null || x.Envelope.Length == 0 && x.VibDepth == 0 && x.Fadeout == 0) continue;
+                if (x == null || !pan && x.Envelope.Length == 0 && x.VibDepth == 0 && x.Fadeout == 0) continue;
                 void El(string n, int v) => b.Append($"<{n}>{v}</{n}>");
                 b.Append("<XmInstrument>"); El("Wave", w);
                 b.Append("<Envelope>"); foreach (int v in x.Envelope) El("int", v); b.Append("</Envelope>");
                 El("Sustain", x.Sustain); El("LoopStart", x.LoopStart); El("LoopEnd", x.LoopEnd); El("Fadeout", x.Fadeout);
                 El("VibType", x.VibType); El("VibSweep", x.VibSweep); El("VibDepth", x.VibDepth); El("VibRate", x.VibRate);
+                if (pan)
+                {
+                    El("Pan", smp.Pan);
+                    b.Append("<PanEnvelope>"); foreach (int v in x.PanPoints) El("int", v); b.Append("</PanEnvelope>");
+                    El("PanSustain", x.PanSustain); El("PanLoopStart", x.PanLoopStart); El("PanLoopEnd", x.PanLoopEnd);
+                }
                 b.Append("</XmInstrument>");
             }
             var s = Encoding.UTF8.GetBytes(b.Append("</Instruments></TrackerState>").ToString());

@@ -16,6 +16,7 @@ namespace PedalReTracker
         public int[] Envelope = Array.Empty<int>();             // tick, value, ...; empty = none
         public int Sustain = -1, LoopStart = -1, LoopEnd = -1, Fadeout;
         public int VibType, VibSweep, VibDepth, VibRate;
+        public int[] PanPoints = Array.Empty<int>(); public int PanSustain = -1, PanLoopStart = -1, PanLoopEnd = -1;
         public bool PanEnvelope; public double PanShift;    // on; its average over a second, -1 left to 1 right
     }
 
@@ -91,7 +92,10 @@ namespace PedalReTracker
                         if ((pf & 1) != 0 && pn > 0)
                         {
                             x.PanEnvelope = true;
-                            x.PanShift = Average(Enumerable.Range(0, pn * 2).Select(k => W(p + 177 + k * 2)).ToArray(), (pf & 2) != 0 ? B(p + 230) : -1, (pf & 4) != 0 ? B(p + 231) : -1, (pf & 4) != 0 ? B(p + 232) : -1) / 32 - 1;
+                            x.PanPoints = Enumerable.Range(0, pn * 2).Select(k => W(p + 177 + k * 2)).ToArray();
+                            if ((pf & 2) != 0) x.PanSustain = B(p + 230);
+                            if ((pf & 4) != 0) { x.PanLoopStart = B(p + 231); x.PanLoopEnd = B(p + 232); }
+                            x.PanShift = Average(x.PanPoints, x.PanSustain, x.PanLoopStart, x.PanLoopEnd) / 32 - 1;
                         }
                         x.VibType = B(p + 235); x.VibSweep = B(p + 236); x.VibDepth = B(p + 237); x.VibRate = B(p + 238); x.Fadeout = W(p + 239);
                     }

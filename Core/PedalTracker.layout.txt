@@ -51,6 +51,8 @@ G|Byte|MED Options|OctaMED mode: how 0C volumes are read, and whether slides run
 G|Byte|Retrigger|Tracker modes (not Matilde): fade the old note out briefly, or cut straight to the new one|0|1|255|0|State
 G|Byte|IT Options|Impulse Tracker mode: the song settings Linear Slides, Old Effects and Compatible Gxx|0|7|255|0|State
 G|Byte|FT Options|FastTracker 2 mode: the song's frequency table|0|1|255|0|State
+G|Byte|Pan Law|How loud the sides are when a track is panned; the centre is the same in all three|0|2|255|0|State
+G|Switch|Pan Commands|Tracker modes: follow the pan commands in the patterns (the Pan column always works)|0|1|255|0|State
 T|Note|Note|Note to play (NOTE-OFF stops the voice)|1|156|0|0|State
 T|Byte|Wave|Wavetable slot to play|1|200|0|1|Wave State
 T|Byte|Volume|Track volume (0x80 = unity)|0|254|255|128|State
@@ -58,3 +60,4 @@ T|Byte|Cmd|Effect command, first column (Matilde-style)|0|254|255|0|State
 T|Byte|Arg|Argument for first effect command|0|254|255|0|State
 T|Byte|Cmd2|Effect command, second column (runs alongside the first)|0|254|255|0|State
 T|Byte|Arg2|Argument for second effect command|0|254|255|0|State
+T|Byte|Pan|Pan of the track (00 = left, 80 = centre, FE = right)|0|254|255|128|State

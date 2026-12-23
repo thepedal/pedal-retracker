@@ -7,16 +7,17 @@ using System.Text;
 
 namespace PedalReTracker
 {
-    public enum Layout { Pan, Channel }
+    public enum Layout { Track, Pan, Channel }
     public enum Sound { Clean, Amiga500, Amiga1200 }
 
     public sealed class Options
     {
-        public Layout Layout = Layout.Pan;
+        public Layout Layout = Layout.Track;     // one machine for 16 channels, one for each pan position, or one for each channel
         public Sound Sound = Sound.Clean;
         public bool ModuleLoop;             // set ReBuzz's loop start where the module loops; the part before it is then never played
         public bool? VBlank;                // null = work it out
         public int Separation = 100;        // 0 = mono, 100 = hard left and right, as on the Amiga
+        public Options With(Layout l) { var o = (Options)MemberwiseClone(); o.Layout = l; return o; }
     }
 
     public sealed class OutPattern
@@ -44,6 +45,7 @@ namespace PedalReTracker
         public int Pan, Amp; public double X, Y;
         public string Data = "AgAAAAA=";        // the machine's own data: empty
         public Dictionary<string, int> Globals = new();
+        public int[] TrackPan;                  // the tracks' Pan at the start; null = centre
         public List<OutPattern> Patterns = new();
         public List<(int start, int length, string pattern)> Sequence = new();
     }
@@ -68,7 +70,7 @@ namespace PedalReTracker
     public static partial class Converter
     {
         // Pedal Tracker's track parameters
-        internal const int NOTE = 0, WAVE = 1, VOL = 2, CMD = 3, ARG = 4, CMD2 = 5, ARG2 = 6;
+        internal const int NOTE = 0, WAVE = 1, VOL = 2, CMD = 3, ARG = 4, CMD2 = 5, ARG2 = 6, PAN = 7;
         const double PAL = 3546895;
         public const int MaxTracks = 16;
 
@@ -76,6 +78,11 @@ namespace PedalReTracker
         {
             var rep = new Report();
             var m = Reader.Read(file, rep);
+            if (m.Kind == Kind.Xm && o.Layout == Layout.Track && o.Separation < 100)
+            {
+                o = o.With(Layout.Pan);
+                rep.Add("With --separation under 100 an .xm gets one machine for each pan position, as its instruments and commands set full pans");
+            }
             var f = Flattener.RunGuessing(m, rep, o.VBlank);
             var t = TempoMap.For(f);
             var song = new OutSong { Title = m.Title, Bpm = t[f.Sections[0].Rows[0]].bpm, Tpb = t[f.Sections[0].Rows[0]].tpb, Length = f.Length, LoopStart = o.ModuleLoop ? f.LoopStart : 0, Loops = f.Loops };
@@ -83,7 +90,7 @@ namespace PedalReTracker
             SortedSet<int> used; bool ledOn = false; Placement place = null; List<Cell[,]> cells;
             if (m.Kind == Kind.Xm) cells = PrepareXm(m, f, o, rep, out used, out place);
             else if (m.Kind == Kind.S3m) cells = PrepareS3m(m, f, o, rep, out used, out place);
-            else { cells = Prepare(m, f, rep, out used, out ledOn); place = PlaceMod(m, f, o); }
+            else { place = PlaceMod(m, f, o); cells = Prepare(m, f, rep, place, out used, out ledOn); }
             MakeWaves(m, used, song, rep);
             MakeMachines(m, f, o, song, cells, place, ledOn);
             MakeMaster(f, t, song);
@@ -101,9 +108,9 @@ namespace PedalReTracker
         // ── Cells ────────────────────────────────────────────────────────────
         // The commands as Pedal Tracker should get them, per section, row and
         // channel.  Song-wide commands are gone: the flattener has used them.
-        static List<Cell[,]> Prepare(Module m, FlatSong f, Report rep, out SortedSet<int> used, out bool ledOn)
+        static List<Cell[,]> Prepare(Module m, FlatSong f, Report rep, Placement place, out SortedSet<int> used, out bool ledOn)
         {
-            var res = new List<Cell[,]>(); used = new(); ledOn = false;
+            var res = new List<Cell[,]>(); used = new(); ledOn = false; bool o100 = place.Separation == 100;
             var ins = new int[m.Channels];
             int led = 0; bool filter = false;
             foreach (var s in f.Sections)
@@ -130,6 +137,7 @@ namespace PedalReTracker
                         if (k.Ins > 0 && k.Note == 0 && (k.Ins > m.Samples.Count || m.Samples[k.Ins - 1].Data.Length == 0)) k.Note = 255;
                         switch (k.Cmd)
                         {
+                            case 0x8 when place.Follow: if (o100 && k.Arg < 255) break; k.HasPan = true; k.Pan = k.Arg >= 255 ? 1 : k.Arg / 128.0 - 1; Clear(); break;
                             case 0x8: Drop("Panning commands (8xx, E8x) are not converted"); break;
                             case 0xB: case 0xD: Clear(); break;
                             case 0xC: if (k.Arg > 64) k.Arg = 64; break;
@@ -148,6 +156,7 @@ namespace PedalReTracker
                                         if (d < -8 || d > 7) { rep.Add("A finetune command (E5x) went as far as it can, not all the way", at); d = Math.Clamp(d, -8, 7); }
                                         k.Arg = 0x50 | d & 15; break;
                                     case 0x6: case 0xE: Clear(); break;
+                                    case 0x8 when place.Follow: if (o100) break; k.HasPan = true; k.Pan = y / 7.5 - 1; Clear(); break;
                                     case 0x8: Drop("Panning commands (8xx, E8x) are not converted"); break;
                                     case 0xF: if (y != 0) Drop("Invert loop (EFx) is not supported by Pedal Tracker"); else Clear(); break;
                                 }
@@ -203,6 +212,25 @@ namespace PedalReTracker
         static Placement PlaceMod(Module m, FlatSong f, Options o)
         {
             var p = new Placement();
+            if (o.Layout == Layout.Track)
+            {
+                // Amiga songs have no pan commands; trackers on the PC did, and used 8xx and E8x for them.
+                p.Follow = m.FastTracker;
+                var now = (double[])m.Pan.Clone(); var at = new List<double[,]>();
+                foreach (var s in f.Sections)
+                {
+                    var w = new double[s.Rows.Count, m.Channels]; at.Add(w);
+                    for (int r = 0; r < s.Rows.Count; r++)
+                        for (int c = 0; c < m.Channels; c++)
+                        {
+                            var k = m.Patterns[s.Pattern][s.Rows[r].Row, c];
+                            if (p.Follow && k.Cmd == 0x8) now[c] = k.Arg / 128.0 - 1;
+                            else if (p.Follow && k.Cmd == 0xE && k.Arg >> 4 == 8) now[c] = (k.Arg & 15) / 7.5 - 1;
+                            w[r, c] = now[c];
+                        }
+                }
+                return Tracks(m, f, o, p, at, Enumerable.Repeat(1, m.Channels).ToArray());      // empty channels too: four tracks for four channels
+            }
             if (o.Layout == Layout.Channel)
                 for (int c = 0; c < m.Channels; c++) p.Groups.Add(new Placement.Group { Name = $"Ch{c + 1:00}_{Side(m.Pan[c])}", Pan = m.Pan[c], Channels = new[] { c } });
             else
@@ -227,8 +255,12 @@ namespace PedalReTracker
 
             // ReBuzz's pan adds up to 3 dB at the sides.
             double sep = Math.Clamp(o.Separation, 0, 100) / 100.0, peak = 0;
+            bool track = place.At != null;
             if (xm) peak = place.Peak;
             else if (s3m) peak = PeakS3m(m, f, place, sep);      // else enough for every channel at full level
+            else if (track)
+                for (int si = 0; si < f.Sections.Count; si++) for (int r = 0; r < f.Sections[si].Rows.Count; r++) for (int side = -1; side <= 1; side += 2)
+                    peak = Math.Max(peak, Enumerable.Range(0, m.Channels).Sum(c => 1 + side * place.At[si][r, c] * sep));
             else for (int side = -1; side <= 1; side += 2) peak = Math.Max(peak, m.Pan.Sum(p => Math.Sqrt(2) * Math.Cos((1 - side * p * sep) * Math.PI / 4)));
             int amp = (int)Math.Min(65534, 16384 / peak * 0.85);      // the interpolation can overshoot a little
 
@@ -236,7 +268,16 @@ namespace PedalReTracker
             {
                 var (name, pan, ch) = (place.Groups[g].Name, place.Groups[g].Pan, place.Groups[g].Channels);
                 var om = new OutMachine { Name = name, Channels = ch, Amp = amp, Pan = (int)Math.Round(16384 * (1 + pan * sep)) };
-                if (xm) { var (cp, gain) = XmConnection(pan * sep); om.Pan = cp; om.Amp = (int)Math.Min(65534, amp * gain); om.Data = place.Data; }
+                if (xm)
+                {
+                    om.Data = place.Data;
+                    if (!track) { var (cp, gain) = XmConnection(pan * sep); om.Pan = cp; om.Amp = (int)Math.Min(65534, amp * gain); }
+                }
+                if (track)
+                {
+                    om.Globals["Pan Law"] = xm ? 1 : 2; om.Globals["Pan Commands"] = xm || s3m || place.Follow ? 1 : 0;
+                    if (!xm) om.TrackPan = ch.Select(c => PanColumn(m.Pan[c] * sep)).ToArray();
+                }
                 Place(om, g, place.Groups.Count);
                 om.Globals["Mode"] = xm ? 6 : s3m ? 3 : m.FastTracker ? 5 : 1;
                 om.Globals["Speed"] = Math.Min(s3m ? 32 : 31, f.Sections[0].Rows[0].Speed);
@@ -251,6 +292,8 @@ namespace PedalReTracker
 
                 var cuts = place.Cuts.Where(q => q.group == g).ToLookup(q => (q.section, q.row), q => q.channel);
                 var names = new Names(); double global = -1;
+                // A channel that pans during the song says where it is at the start of every section.
+                var moves = ch.Select(c => track && !xm && Enumerable.Range(0, f.Sections.Count).Any(si => Enumerable.Range(0, f.Sections[si].Rows.Count).Any(r => place.At[si][r, c] != m.Pan[c]))).ToArray();
                 for (int si = 0; si < f.Sections.Count; si++)
                 {
                     var s = f.Sections[si]; var p = new OutPattern { Length = s.Rows.Count };
@@ -264,6 +307,7 @@ namespace PedalReTracker
                             if (k.Note > 0) p.Put(t, NOTE, r, k.Note == 255 ? 255 : BuzzNote(k.Note));
                             if (k.Ins > 0) p.Put(t, WAVE, r, k.Ins);
                             if (k.HasVol) p.Put(t, VOL, r, k.Vol);
+                            if (track && !xm && (k.HasPan || r == 0 && moves[t])) p.Put(t, PAN, r, PanColumn(place.At[si][r, ch[t]] * sep));
                             if (k.HasCmd) { p.Put(t, CMD, r, k.Cmd); p.Put(t, ARG, r, k.Arg); }
                             if (k.Cmd2 > 0) { p.Put(t, CMD2, r, k.Cmd2); p.Put(t, ARG2, r, k.Arg2); } else if (free < 0) free = t;
                             spoken |= ch[t] == pr.SpeedChannel && k.Cmd == speedCmd;
@@ -329,13 +373,15 @@ namespace PedalReTracker
             if (n <= 2) m.X *= 0.6;
         }
 
+        static int PanColumn(double pan) => Math.Clamp((int)Math.Round(128 + 128 * pan), 0, 254);
+
         static int BuzzNote(int n) { n--; return n / 12 * 16 + n % 12 + 1; }
 
         static string Info(Module m, Options o, OutSong song)
         {
             var b = new StringBuilder();
             b.Append(m.Title.Length > 0 ? m.Title : "Untitled").Append($". Converted by Pedal ReTracker from a {m.Format}, {m.Channels} channels.\n");
-            b.Append($"Needs Pedal Tracker {(m.Kind == Kind.Xm ? "2.4.1 or later, in FastTracker 2 mode" : m.Kind == Kind.S3m ? "2.1 or later, in Scream Tracker 3 mode" : m.FastTracker ? "2.4 or later, in FastTracker 1 mode" : "2.0 or later, in ProTracker mode")}. 1 row = 1 module row. Notes, commands, pattern numbers and wave numbers are the module's own; a letter after a pattern number marks a version of it.\n");
+            b.Append($"Needs Pedal Tracker {(m.Kind == Kind.Xm ? "2.5 or later, in FastTracker 2 mode" : m.Kind == Kind.S3m ? "2.5 or later, in Scream Tracker 3 mode" : m.FastTracker ? "2.5 or later, in FastTracker 1 mode" : "2.5 or later, in ProTracker mode")}. 1 row = 1 module row. Notes, commands, pattern numbers and wave numbers are the module's own; a letter after a pattern number marks a version of it.\n");
             foreach (var x in song.Machines) b.Append(x.Name).Append(": channel").Append(x.Channels.Length > 1 ? "s " : " ").Append(string.Join(" ", x.Channels.Select(c => c + 1))).Append('\n');
             if (m.Kind == Kind.Xm) b.Append("Envelopes and auto-vibrato are inside the machines. An instrument's first sample has its wave number; further samples follow after the last instrument.\n");
             var text = (m.Kind == Kind.Xm ? m.Instruments.Select(x => x.Name) : m.Samples.Select(s => s.Name)).Select((s, i) => (s, i)).Where(q => q.s.Length > 0).ToList();

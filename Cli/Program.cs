@@ -7,13 +7,14 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.3.0";
+    const string Version = "0.4.0";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
   PedalReTracker song.mod [more.s3m ...] [options]
   (reads .mod, .s3m and .xm; or drop such files, or a folder of them, onto PedalReTracker.exe)
 
-  --layout pan        one Pedal Tracker for each side, or pan position (default)
+  --layout track      one Pedal Tracker for up to 16 channels; its tracks pan themselves (default)
+  --layout pan        one Pedal Tracker for each side, or pan position
   --layout channel    one Pedal Tracker for each channel, for mixing and effects
   --sound clean       plain playback (default)
   --sound amiga500    the Amiga 500's converter and filter
@@ -37,7 +38,7 @@ static class Program
                 string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException(args[i] + " needs a value.");
                 switch (args[i])
                 {
-                    case "--layout": o.Layout = Next() switch { "pan" => Layout.Pan, "channel" => Layout.Channel, var v => throw new ArgumentException($"Unknown layout: {v}") }; break;
+                    case "--layout": o.Layout = Next() switch { "track" => Layout.Track, "pan" => Layout.Pan, "channel" => Layout.Channel, var v => throw new ArgumentException($"Unknown layout: {v}") }; break;
                     case "--sound": o.Sound = Next() switch { "clean" => Sound.Clean, "amiga500" => Sound.Amiga500, "amiga1200" => Sound.Amiga1200, var v => throw new ArgumentException($"Unknown sound: {v}") }; break;
                     case "--separation": if (!int.TryParse(Next(), out o.Separation) || o.Separation is < 0 or > 100) throw new ArgumentException("--separation goes from 0 to 100."); break;
                     case "--timing": o.VBlank = Next() switch { "auto" => null, "cia" => false, "vblank" => true, var v => throw new ArgumentException($"Unknown timing: {v}") }; break;

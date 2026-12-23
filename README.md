@@ -4,9 +4,9 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.3.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m` and FastTracker 2 `.xm` files.** It is a Windows, Linux or macOS
-command-line program; the songs need ReBuzz build 1850 or later and Pedal
-Tracker 2.4.1 or later. (Most also play on older ones: Amiga modules from 2.0, `.s3m` from 2.1, `.xm` from 2.4.)
+**Version 0.4.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m` and FastTracker 2 `.xm` files.** It is a Windows, Linux or macOS
+command-line program; the songs need ReBuzz build 1850 or later and
+**Pedal Tracker 2.5.0** or later.
 
 ## Use
 
@@ -19,7 +19,8 @@ PedalReTracker song.mod [more.s3m ...] [options]
 
 | Option | |
 |---|---|
-| `--layout pan` | one Pedal Tracker for each side, or for each pan position the song uses (default) |
+| `--layout track` | one Pedal Tracker for up to 16 channels, whose tracks pan themselves (default) |
+| `--layout pan` | one for each side, or for each pan position the song uses |
 | `--layout channel` | one for each channel, for mixing and effects |
 | `--sound clean` / `amiga500` / `amiga1200` | plain playback (default), or the Amiga's converter and filter. The model is set either way, so Emulation can be switched on later. |
 | `--separation 0-100` | stereo width; 100 is hard left and right, as on the Amiga (default) |
@@ -45,9 +46,9 @@ Anything left out or approximated is listed after each file.
 ### Scream Tracker 3
 
 - Commands are the module's letters as numbers, 01 = A to 1A = Z.
-- A channel that pans during the song (`S8x`, `Xxx`) moves to the machine at that position, at
-  its next note. Panning while a note sounds waits for that note. More than six positions are
-  rounded to five. With `--layout channel` each channel stays where it starts.
+- Pan commands (`S8x`, `Xxx`) stay in the patterns, and pans in the volume column go to the Pan column.
+- With `--layout pan` a panning channel moves to the machine at that position, at
+  its next note, and more than six positions are rounded to five. With `--layout channel` each channel stays where it starts.
 - Global volume (`Vxx`) becomes the machines' Master parameter.
 - `00` means the last argument of any command. Where Pedal Tracker would remember another one,
   the argument is written out.
@@ -63,8 +64,9 @@ Anything left out or approximated is listed after each file.
 - Envelopes, fade-outs and auto-vibrato are inside the machines; nothing has to be loaded.
 - An instrument's first sample in use has the instrument's wave number. Its other samples, as in a drum
   kit, get waves after the last instrument, and the notes use those numbers.
-- Pan: a channel moves to the machine at its pan position, at its next note, as for `.s3m`.
-  More than six positions are joined into six, those that differ least first. A pan envelope doesn't move the
+- Pan commands, slides, pan envelopes and each instrument's own pan all play as written.
+- With `--layout pan`, or `--separation` under 100, a channel moves to the machine at its pan position at its
+  next note instead. More than six positions are joined into six. A pan envelope doesn't move the
   sound; its average position is used. Levels are right with ReBuzz's Equal Power Panning on (the default).
 - Global volume (`Gxx`, `Hxy`) becomes the machines' Master parameter, a slide in two steps a row.
 - FastTracker 2's own loop habit is kept: after an `E6x` loop the next pattern starts at the loop's row.
@@ -86,12 +88,12 @@ Not read: 15-sample Soundtracker files, `FEST`, packed modules.
 
 ## Known differences
 
-- In `.mod` files, panning commands (`8xx`, `E8x`), glissando (`E3x`) and invert loop (`EFx`) are left out.
+- In Amiga `.mod` files, panning commands (`8xx`, `E8x`) are left out; files made on PCs keep them. Glissando (`E3x`) and invert loop (`EFx`) are left out of all `.mod` files.
 - BPM is a whole number, so odd speeds (5, 7, 9) can be a fraction of a percent off.
 - `F00` stops the song, as in ProTracker. OpenMPT plays on.
 - A sample number on its own, without a note, changes the volume but not the
   sample that is sounding, and does not restart one that has ended.
-- Pedal Tracker before 2.4.1 gets slides wrong on rows where the tempo changes. Use 2.4.1.
+- ReBuzz applies a tempo change a moment into its row, so a song whose speed changes every row or two runs up to 2 % fast.
 
 ## Build
 

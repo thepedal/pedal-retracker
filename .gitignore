@@ -3,3 +3,4 @@ obj/
 tests/playback/work*/
 tests/playback/ref
 dist/
+tests/playback/panref

@@ -114,7 +114,7 @@ namespace PedalReTracker
                 Open("Machine"); El("Library", "Pedal Tracker"); El("Data", m.Data); El("EditorMachine", EditorName(i + 2)); El("Name", Enc(m.Name)); Patterns(m);
                 Open("ParameterGroups"); Group("Input", InputP, 0, null);
                 Group("Global", glob, 1, (p, t) => m.Globals.TryGetValue(p.Name, out int v) ? v : p.Def);
-                Group("Track", trk, n, (p, t) => p.Type == "Note" ? 0 : p.Def);        // a stored note would sound on load
+                Group("Track", trk, n, (p, t) => p.Type == "Note" ? 0 : p.Name == "Pan" && m.TrackPan != null ? m.TrackPan[t] : p.Def);        // a stored note would sound on load
                 Close("ParameterGroups"); Tail("Generator", m.X, m.Y); Close("Machine");
                 Editor(i + 2, Blob(m.Name, m.Patterns, glob.Length, n, trk.Length));
             }
