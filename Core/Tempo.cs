@@ -13,7 +13,7 @@ namespace PedalReTracker
     {
         const int MinBpm = 16, MaxBpm = 500, MaxTpb = 32;
         const double Poor = 0.01;
-        readonly Dictionary<(int, int), (int bpm, int tpb)> _map = new();
+        readonly Dictionary<(int, double), (int bpm, int tpb)> _map = new();
         public double WorstError { get; private set; }  // of a row's length
         public double Drift { get; private set; }       // seconds over the song
 
@@ -43,7 +43,7 @@ namespace PedalReTracker
             return t;
         }
 
-        static double Error(int speed, int tempo, int tpb) => 24.0 * tempo / speed / (Bpm(speed, tempo, tpb) * tpb) - 1;
-        static int Bpm(int speed, int tempo, int tpb) => Math.Clamp((int)Math.Round(24.0 * tempo / speed / tpb), MinBpm, MaxBpm);
+        static double Error(int speed, double tempo, int tpb) => 24.0 * tempo / speed / (Bpm(speed, tempo, tpb) * tpb) - 1;
+        static int Bpm(int speed, double tempo, int tpb) => Math.Clamp((int)Math.Round(24.0 * tempo / speed / tpb), MinBpm, MaxBpm);
     }
 }

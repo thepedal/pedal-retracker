@@ -22,7 +22,7 @@ namespace PedalReTracker
         // One machine for up to 16 channels: the tracks pan themselves.  Each channel's pan, row by row; otherwise null.
         public List<double[,]> At; public bool Follow; public int Separation = 100;     // Follow: the module's pan commands stay
         public List<int[,]> Where = new();                  // [section][row, channel] = group, -1 = nowhere
-        public double Peak; public string Data;             // .xm: the song's loudest point; the instruments' settings
+        public double Peak; public string Data; public Func<int[], string> DataFor;             // .xm: the song's loudest point; the instruments' settings
         public List<(int section, int row, int channel, int group)> Cuts = new();   // a channel leaves a machine: stop its note there
     }
 

@@ -29,6 +29,7 @@ namespace PedalReTracker
         public int Volume = 64;             // 0-64
         public int Rate;                    // Hz at C-4 (Scream Tracker); 0 = an Amiga sample, by Finetune
         public int Root = 65;               // the note, in Buzz numbers, that plays at Rate
+        public int AmigaRoot = 33;          // the same for an Amiga sample: the note with the period 428
         public int Pan = 128, Relative;     // .xm: 0-255; semitones
         // .it: global volume 0-64, pan 0-64 (-1 = none), a loop until the note-off, auto-vibrato
         public int GlobalVolume = 64, DefPan = -1, SusStart, SusEnd, VibRate, VibDepth, VibSweep, VibType; public bool SusPing;
@@ -37,14 +38,14 @@ namespace PedalReTracker
         public bool PlayWholeFirst;         // ProTracker: a loop from 0 starts after one full pass
     }
 
-    public enum Kind { Mod, S3m, Xm, It }
+    public enum Kind { Mod, S3m, Xm, It, Med }
 
     public sealed class Module
     {
         public const int Skip = -1, End = -2;   // markers among the positions
         public Kind Kind;
         public string Title = "", Format = "";
-        public int Channels, Speed = 6, Tempo = 125, Restart;
+        public int Channels, Speed = 6, Restart; public double Tempo = 125;
         public bool FastTracker;                // made on a PC: no Amiga pitch limits
         public bool VBlank;                     // every F command is a speed; the tempo stays at 125
         public List<Cell[,]> Patterns = new();  // [row, channel]
@@ -57,7 +58,10 @@ namespace PedalReTracker
         public double GlobalVolume = 64;        // 0-64
         // .it
         public List<ItInstrument> ItInstruments = new(); public bool UseInstruments, OldEffects, CompatG; public int[] ChannelVolume, Macro, FixedMacro; public List<string> SampleNames = new();
-        public bool FastSlides;                 // volume slides run on the first tick too
+        public bool FastSlides;                 // volume slides run on the first tick too; OctaMED: all slides
+        // OctaMED.  Its notes stay as in the file: 1 = the period 856.
+        public List<MedInstrument> MedInstruments = new(); public Dictionary<int, List<(int cmd, int arg)[,]>> Pages = new();      // the command pages after the first
+        public List<int> SectionStart = new(); public Func<int, double> MedTempo; public int Version, MmdVersion; public bool HexVolume, Mixed;
     }
 
     /// <summary>What was dropped or approximated, grouped, with the first place each happened.</summary>

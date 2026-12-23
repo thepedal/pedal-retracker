@@ -4,13 +4,13 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.6.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm` and Impulse Tracker `.it` files.**
+**Version 0.7.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files.**
 It is a Windows, Linux or macOS command-line program. The songs need ReBuzz build 1850 or later and
-**Pedal Tracker 2.5.0** or later, or **2.7.0** or later for `.it`.
+**Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it`, and **2.8.0** or later for `.med`.
 
 ## Use
 
-Drop `.mod`, `.s3m`, `.xm` and `.it` files, or a folder of them, onto `PedalReTracker.exe`. The songs
+Drop `.mod`, `.s3m`, `.xm`, `.it` and `.med` files, or a folder of them, onto `PedalReTracker.exe`. The songs
 appear next to the modules. Or from a command line:
 
 ```
@@ -94,6 +94,20 @@ Anything left out or approximated is listed after each file.
 - `FF` can't be written beside a command, so an offset of `OFF` becomes `OFE`, and a slide of 15 fine steps 14.
 - Back-and-forth loops are written out, there and back; stereo samples are mixed to mono.
 
+### OctaMED
+
+- Commands have OctaMED's own numbers. A second page of commands goes to the second command column.
+- Synth and hybrid sounds, holds, decays and track volumes are inside the machines; nothing has to be loaded.
+- Command `38` is not OctaMED's: it keeps a held note going, where OctaMED looks at the next line.
+- An instrument with a sample for each octave gets a wave for each.
+- Tempos follow the player routine: tempo 33 is about 125 BPM, 1 to 10 are the old Soundtracker speeds, and the BPM mode and
+  8-channel mode have their own. Jumps, repeated lines (`1E`), loops (`16`) and pattern delays are played out.
+- Volumes set with `0C80` and up change the instrument's own volume from the next line on.
+- Left out: MIDI instruments, a third command beside two others, the mixer's echo, packed
+  samples, and songs after the first in a file with several.
+- OctaMED's `FF` arguments become `FE`; a finetune of -1 becomes `7F`.
+- The Amiga's filter is set once for the whole song and only heard with an Amiga sound. Stereo samples are mixed to mono.
+
 ## Reads
 
 **`.mod`:** `M.K.`, `M!K!`, `M&K!`, `N.T.`, `FLT4`, `FLT8`, `4CHN` to `9CHN`, `10CH` to `32CH`,
@@ -107,7 +121,10 @@ Grave, and ModPlug's ADPCM-packed samples.
 **`.it`:** Impulse Tracker 1.00 to 2.15 and files other trackers saved as such, up to 64 channels, with or
 without instruments, 8 and 16 bit, IT 2.14 and 2.15 compressed and ADPCM-packed samples.
 
-Not read: 15-sample Soundtracker files, `FEST`, packed modules.
+**`.med`:** MED 3 and OctaMED to OctaMED Soundstudio (`MMD0` to `MMD3`, and `MMDC`), up to 64 channels, also named
+`.mmd0` to `.mmd3`, `.mmdc` or `med.*`; 8 and 16 bit samples, multi-octave, synth and hybrid sounds.
+
+Not read: songs from MED 1 and 2 (save them as a module in OctaMED), 15-sample Soundtracker files, `FEST`, packed modules.
 
 ## Known differences
 
@@ -115,7 +132,7 @@ Not read: 15-sample Soundtracker files, `FEST`, packed modules.
 - BPM is a whole number, so odd speeds (5, 7, 9) can be a fraction of a percent off.
 - `F00` stops the song, as in ProTracker. OpenMPT plays on.
 - A sample number on its own, without a note, changes the volume but not the
-  sample that is sounding, and does not restart one that has ended. In `.it` files it does both.
+  sample that is sounding, and does not restart one that has ended. In `.it` files it does both. In `.med` files it also lengthens a held note.
 - ReBuzz applies a tempo change a moment into its row, so a song whose speed changes every row or two runs up to 2 % fast.
 
 ## Build
@@ -153,8 +170,15 @@ RT_MODS=/path/to/mods python3 flow.py
 python3 cmp.py
 ```
 
-`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm`, `retracker_it_test.it` and `retracker_it_ring_test.it`
-are original modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py`, `make_test_it.py` and `make_test_ring.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
+`.med` files are compared tick by tick with `med_sim.py`, which follows OctaMED's published player routine. It takes its
+period tables from the routine's source, `proplayer.a`, found in <https://github.com/KONEY/octamed_playroutines_amiga>:
+
+```
+python3 med_ticks.py /path/to/proplayer.a song.med [more.med ...]
+```
+
+`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm`, `retracker_it_test.it`, `retracker_it_ring_test.it` and `retracker_med_test.med`
+are original modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py`, `make_test_it.py`, `make_test_ring.py` and `make_test_med.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
 
 ## Licence
 

@@ -11,7 +11,7 @@ namespace PedalReTracker
     {
         public int Row;                 // in the module's pattern
         public bool Repeat;             // an extra row made by a pattern delay
-        public int Speed, Tempo; public double Global;    // in force on this row
+        public int Speed; public double Tempo, Global;    // in force on this row
         public bool Say;                // the speed differs from the row before, and no command in the pattern says so
         public int SpeedChannel = -1;   // the channel whose speed command won, if there is one here
     }
@@ -93,8 +93,9 @@ namespace PedalReTracker
         public static FlatSong Run(Module m, Report rep)
         {
             if (m.Kind == Kind.It) return Finish(m, RunIt(m), rep);
+            if (m.Kind == Kind.Med) return Finish(m, RunMed(m), rep);
             var f = new FlatSong(); bool xm = m.Kind == Kind.Xm, mod = m.Kind != Kind.S3m;      // mod: ProTracker's rules, most of which FastTracker 2 shares
-            int ch = m.Channels, ord = 0, row = 0, speed = m.Speed, tempo = m.Tempo, brk = 0; double global = m.GlobalVolume;
+            int ch = m.Channels, ord = 0, row = 0, speed = m.Speed, brk = 0; double tempo = m.Tempo, global = m.GlobalVolume;
             // ProTracker loops each channel on its own; Scream Tracker has one loop for all of them.
             var loopRow = new int[mod ? ch : 1]; var loopLeft = new int[loopRow.Length]; var mem = new int[ch];
             var visited = new Dictionary<(int, int, string), int>();   // the state of the pattern loops counts too
