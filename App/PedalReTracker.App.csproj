@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>PedalReTrackerWindow</AssemblyName>
+    <RootNamespace>PedalReTracker.App</RootNamespace>
+    <ApplicationIcon>retracker.ico</ApplicationIcon>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version>0.8.0</Version>
+    <Company>thepedal</Company>
+    <Product>Pedal ReTracker</Product>
+    <Copyright>Copyright (c) 2026 thepedal. GPL-3.0-or-later.</Copyright>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\PedalReTracker.Core.csproj" />
+  </ItemGroup>
+</Project>

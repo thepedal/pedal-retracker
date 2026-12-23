@@ -7,7 +7,7 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.7.0";
+    const string Version = "0.8.0";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
   PedalReTracker song.mod [more.s3m ...] [options]
@@ -47,7 +47,7 @@ static class Program
                     case "--overwrite": overwrite = true; break;
                     case "-h": case "--help": Console.WriteLine(Help, Version); return 0;
                     default:
-                        if (Directory.Exists(args[i])) files.AddRange(Directory.GetFiles(args[i]).Where(IsMod).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                        if (Directory.Exists(args[i])) files.AddRange(Directory.GetFiles(args[i]).Where(Files.IsModule).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
                         else if (args[i].StartsWith("--")) throw new ArgumentException("Unknown option: " + args[i]);
                         else files.Add(args[i]);
                         break;
@@ -68,24 +68,12 @@ static class Program
         return bad > 0 ? 1 : 0;
     }
 
-    static bool IsMod(string f)
-    {
-        var n = Path.GetFileName(f);
-        return n.EndsWith(".mod", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".s3m", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".xm", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".it", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".med", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".mmd0", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".mmd1", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".mmd2", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".mmd3", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".mmdc", StringComparison.OrdinalIgnoreCase) || n.StartsWith("med.", StringComparison.OrdinalIgnoreCase) || n.StartsWith("mod.", StringComparison.OrdinalIgnoreCase);   // Amiga files start with it
-    }
-
     static bool OwnsConsole() { try { return OperatingSystem.IsWindows() && !Console.IsInputRedirected && Console.CursorTop == 0; } catch { return false; } }
 
     static void One(string path, Options o, string outDir, bool overwrite)
     {
         var res = Converter.Convert(File.ReadAllBytes(path), o);
-        string name = Path.GetFileName(path);
-        name = name.StartsWith("mod.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("med.", StringComparison.OrdinalIgnoreCase) ? name.Substring(4) : Path.GetFileNameWithoutExtension(name);
-        outDir ??= Path.GetDirectoryName(Path.GetFullPath(path));
-        Directory.CreateDirectory(outDir);
-        string stem = name, to = Path.Combine(outDir, stem + ".bmxml");
-        for (int i = 2; !overwrite && File.Exists(to); i++) to = Path.Combine(outDir, (stem = $"{name}_{i}") + ".bmxml");
-        File.WriteAllBytes(to, res.Bytes(stem));
+        string to = Files.Save(res, path, outDir, overwrite);
 
         var s = res.Song; var len = TimeSpan.FromSeconds(res.Flat.Seconds);
         Console.WriteLine($"{Path.GetFileName(path)} -> {Path.GetFileName(to)}");

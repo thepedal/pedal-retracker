@@ -4,11 +4,34 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.7.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files.**
-It is a Windows, Linux or macOS command-line program. The songs need ReBuzz build 1850 or later and
+**Version 0.8.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files.**
+It is a window for Windows, and a command-line program for Windows, Linux and macOS. The songs need ReBuzz build 1850 or later and
 **Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it`, and **2.8.0** or later for `.med`.
 
-## Use
+## The window
+
+Start `PedalReTrackerWindow.exe` and drop modules or folders on it, those inside other folders included. Each
+one is read at once: the list shows its format and length, and below it is what will be left out or approximated.
+
+| Choice | |
+|---|---|
+| **LAYOUT** | *One machine* for up to 16 channels, whose tracks pan themselves; *By side*, one for each side or pan position; *By channel*, one for each, for mixing and effects |
+| **SOUND** | plain playback, or the Amiga's converter and filter |
+| **STEREO WIDTH** | from mono to the module's own |
+| **AT THE END** | repeat the whole song, or loop where the module does. ReBuzz never plays what is before its loop start, so the second drops an intro. |
+| **F20 AND UP** | in `.mod` files: a tempo, or in very old songs a speed. *Work it out* takes it as a speed only if the song would last over 10 minutes otherwise. |
+| **SAVE THE SONGS** | next to the module or in a folder; add a number to a name that is taken, or replace the song |
+
+**CONVERT ALL** and **ONLY THIS ONE** write the songs. Then **OPEN IN REBUZZ** starts ReBuzz with the chosen one, or
+puts its path on the clipboard if ReBuzz is already running. A right-click on that button picks another `ReBuzz.exe`.
+
+`Ctrl+O` adds files, `Delete` takes one off the list, and the arrow keys move through it. The choices are remembered in
+`%APPDATA%\Pedal ReTracker\settings.txt`.
+
+Windows doesn't let files be dropped on a program that runs as administrator. Start it from the Explorer, not from an
+administrator's PowerShell, or use **ADD FILES**.
+
+## The command line
 
 Drop `.mod`, `.s3m`, `.xm`, `.it` and `.med` files, or a folder of them, onto `PedalReTracker.exe`. The songs
 appear next to the modules. Or from a command line:
@@ -140,8 +163,11 @@ Not read: songs from MED 1 and 2 (save them as a module in OctaMED), 15-sample S
 .NET 10 SDK:
 
 ```
+dotnet publish App -c Release -o dist
 dotnet publish Cli -c Release -o dist
 ```
+
+The first makes the window, `PedalReTrackerWindow.exe`, and needs Windows. The second makes the command line, `PedalReTracker.exe`.
 
 `Core/PedalTracker.layout.txt` lists Pedal Tracker's parameters. When Pedal Tracker
 gains one, run `tools/gen_layout.py` again.
