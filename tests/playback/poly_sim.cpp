@@ -25,6 +25,7 @@ static int rescale(int v, float a, float b, float c, float d) { if (!v) return 0
 struct Ins { bool ok = false; B b; vector<short> s; int mode, vol, fine, tune, resample, od, ftype, fon, pan; float cut, res; } ins[48];
 struct Step { signed char note; unsigned char in; unsigned char t[2], v[2]; };
 static float notes(int n) { return powf(2.f, (n - 60) / 12.f); }
+static bool smooth = true;      // the project's anti-aliasing: linear interpolation
 static float lfoRate[] = {128,96,64,48,32,24,16,12,8,6,4,3,2,1.5,1,.75,.5,.375,.333333,.25,.1875,.166667,.125,.083333,.0625,.041667,.03125,.020833,.015625};
 struct Voice {
   int in = -1, note = 0, last = -1; double pos = 0; bool playing = false; int ctrl[2] = {0, 0}, val[2] = {0, 0}; double env = 0; int phase = 0; double relInc = 0, envT = 0;
@@ -74,7 +75,7 @@ struct Voice {
       int k = note + tune; double p = notes(k); if (glide > 0 && glideFrom > 0 && glideT < glide) { p = glideFrom + (p - glideFrom) * glideT / glide; glideT += 1 / 44.1; }
       if (slideLeft > 0) { mult += slideInc; slideLeft--; } p *= mult;
       p += abs(ft) * (notes(k + (ft >= 0 ? 1 : -1)) - notes(k)) / 100; p *= base;
-      int i = (int)floor(pos); const short* q = d->data() + start; int n = d->size() - start; double fr = pos - i; double a = i >= 0 && i < n ? q[i] : 0, b = i + 1 < n ? q[i + 1] : a; s = a + (b - a) * fr; move(p);
+      int i = (int)floor(pos); const short* q = d->data() + start; int n = d->size() - start; double fr = pos - i; double a = i >= 0 && i < n ? q[i] : 0, b = i + 1 < n ? q[i + 1] : a; s = smooth ? a + (b - a) * fr : a; move(p);
       double A = rd<unsigned short>(x.b, 98), H = rd<unsigned short>(x.b, 100), D = rd<unsigned short>(x.b, 102), Su = rd<float>(x.b, 104);
       if (phase == 1) { envT += 1 / 44.1; env = !x.b[92 + 19] ? 1 : envT < A ? envT / A : envT < A + H ? 1 : envT < A + H + D ? 1 + (Su - 1) * (envT - A - H) / D : Su; } else { env -= relInc; if (env <= 0) { env = 0; playing = false; } }
       s *= env;
@@ -107,6 +108,7 @@ int main(int c, char** a) {
   float tempo = rd<float>(p, 0x1c0), base = tempo; int swing = 50; bool swinging = false, late = false; Voice v[8]; Step sent[8] = {}; struct { bool open = false, roll = false; int timer = 0, slot = 0, val = 0, len = 0, start = -1; bool force = false; int wait = -1; Step moved; bool fired = true; } R[8]; int pass = 0;
   auto mix = [&](int o) { int x = p[o]; if (p[8] <= 6) x = rescale(x, -19.8, 0, -36, 6); if (p[8] <= 11) x = rescale(x, -36, 6, -18, 3); return mixAmpLogValues[min(x, 100)]; };
   bool mixer = p[8] >= 5 && p.size() >= 0x4de; float gt[8], gr = 1, gd = 1, dry = 1; for (int t = 0; t < 8; t++) gt[t] = mixer ? mix(0x4d0 + t) : 1; if (mixer) { gr = p[0x4da] ? 0 : mix(0x4d8); gd = p[0x4db] ? 0 : mix(0x4d9); dry = p[0x4dc] ? 0 : mix(0x4dd); }
+  smooth = p[8] < 10 || p.size() <= 0x4f9 || p[0x4f9];
   FILE* out[8]; for (int t = 0; t < 8; t++) { snprintf(f, 600, "%s/ref_t%d.f32", a[2], t + 1); out[t] = fopen(f, "wb"); }
   FILE* bus[4]; const char* bn[] = {"reverb", "delay", "dry", "echo"}; for (int k = 0; k < 4; k++) { snprintf(f, 600, "%s/ref_%s.f32", a[2], bn[k]); bus[k] = fopen(f, "wb"); }
   const float sync[] = {8, 6, 4, 3, 2, 1.5, 1, .75, .5, .375, .333333, .25, .1875, .166667, .125, .083333, .0625, .041667, .03125}; int dp = p[0x11e]; float ms = rd<unsigned short>(p, 0x11c); if (dp & 64) ms = 1000 / (tempo / 15) * sync[min(18, dp & 63)]; ms = min(ms, 3500.f);

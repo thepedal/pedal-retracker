@@ -4,7 +4,7 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.10.1 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
+**Version 0.10.2 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
 It is a window for Windows, and a command-line program for Windows, Linux and macOS. The songs need ReBuzz build 1850 or later and
 **Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it` and Polyend projects, and **2.8.0** or later for `.med`.
 Polyend projects with reverb or delay also need [Pedal Hallverb](https://github.com/thepedal/pedal-hallverb) 2.7 and
@@ -145,6 +145,7 @@ Give it the project's folder, its `project.mt`, or a `.zip` of the folder. The s
   Overdrive and bit depth are in the waves too.
 - Wavetable and granular instruments become short looped waves, taken from the window or grain the instrument is set to.
 - Rolls are rendered into waves of their own. Their notes and volumes change too finely for commands.
+- Pedal Tracker's interpolation is set to linear, as on the Tracker, which gives low notes their grain. If anti-aliasing is off in the project, it is set to none.
 - Tempo and swing go to the Master, step by step. As on the Tracker, a tempo effect lasts to the end of its pattern, and so does a roll.
 - Micro-moves of more than half a step get a wave of their own that begins with the wait.
 - A note panned to a side is as loud there as in the middle, and quieter on the other side, as on the Tracker.

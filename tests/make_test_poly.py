@@ -1,12 +1,12 @@
 """Writes retracker_poly_test, a small original Polyend Tracker project that uses what a converter can get wrong.
 usage: python3 -I tests/make_test_poly.py out.zip [name=value ...]     (out.zip, or a folder's path)
   tempo=128  delay=333 (ms) or delay=s3 (synced, by its place in the Tracker's list)  pingpong=1  feedback=55  tone=3500 (the delay's filter, Hz)
-  mixer=1 (other volumes than the usual)  sends=1  only=N (one pattern)
+  mixer=1 (other volumes than the usual)  sends=1  smooth=1 (the project's anti-aliasing)  only=N (one pattern)
 Patterns: 1 groove: filter, wavetable bass, looped pad with an envelope, rolls, all sends; 2 loops backward and there and back, position,
 reverse; 3 slices, beat slices, tune, micro-moves, slides, glide; 4 faster for as long as it lasts, swing, panning, filter effects, chance, a break;
 1 again, at the project's tempo; 5 stops the song in its middle."""
 import io, math, os, random, struct, sys, zipfile
-A = dict(tempo='128', delay='s3', pingpong='1', feedback='55', tone='3500', mixer='1', sends='1', only='0'); A.update(x.split('=') for x in sys.argv[2:])
+A = dict(tempo='128', delay='s3', pingpong='1', feedback='55', tone='3500', mixer='1', sends='1', smooth='1', only='0'); A.update(x.split('=') for x in sys.argv[2:])
 rnd = random.Random(7); R = 44100; sin, pi = math.sin, math.pi
 def shorts(f, n, g=30000): return [max(-32767, min(32767, round(g * f(i)))) for i in range(n)]
 kick = shorts(lambda i: math.exp(-i / 5000) * sin(2 * pi * (50 * i / R + 7 * (1 - math.exp(-i / 900)))), 16000)
@@ -86,7 +86,7 @@ put(p, 7, 4, 79, PLUCK, (DLY, 90)); put(p, 7, 8, 72, PLUCK, (DLY, 30), (RVB, 0))
 order = [int(A['only'])] if A['only'] != '0' else [1, 2, 3, 4, 1, 5]
 m = bytearray(2064); m[0:2] = b'MT'; m[8:12] = bytes([18] * 4); m[16:16 + len(order)] = bytes(order); m[0x11A] = int(A['feedback']); d = A['delay']; struct.pack_into('<H', m, 0x11C, 333 if d[0] == 's' else int(d)); m[0x11E] = (64 | int(d[1:]) if d[0] == 's' else 0) | 128 * int(A['pingpong'])
 struct.pack_into('<f', m, 0x1C0, float(A['tempo'])); struct.pack_into('<4f', m, 0x418, .5, .35, .1, .68)
-m[0x4D0:0x4DE] = bytes([86, 80, 86, 92, 86, 86, 78, 86, 82, 90, 0, 0, 0, 84] if A['mixer'] == '1' else [86] * 10 + [0, 0, 0, 86]); m[0x4FC] = 1; struct.pack_into('<H', m, 0x5FE, int(A['tone']))
+m[0x4D0:0x4DE] = bytes([86, 80, 86, 92, 86, 86, 78, 86, 82, 90, 0, 0, 0, 84] if A['mixer'] == '1' else [86] * 10 + [0, 0, 0, 86]); m[0x4F9] = int(A['smooth']); m[0x4FC] = 1; struct.pack_into('<H', m, 0x5FE, int(A['tone']))
 F = {'project.mt': bytes(m)}
 for n, (tr, rows) in P.items(): F['patterns/pattern_%02d.mtp' % n] = b'KS\1\0' + bytes(4) + b'\5' * 4 + bytes(16) + b''.join(bytes([rows - 1]) + b''.join(bytes(s) for s in t) for t in tr) + bytes(4)
 for n, (b, w) in enumerate(I):

@@ -297,6 +297,7 @@ namespace PedalReTracker
                 om.Globals["Retrigger"] = !poly && (s3m || xm || it) ? 0 : 1;
                 if (med) om.Globals["MED Options"] = (m.HexVolume ? 1 : 0) | (m.FastSlides ? 0 : 2);
                 if (it) om.Globals["IT Options"] = (m.Linear ? 0 : 1) | (m.OldEffects ? 2 : 0) | (m.CompatG ? 4 : 0);
+                if (poly) om.Globals["Interpolation"] = m.Poly.Smooth ? 1 : 0;     // linear, as in the Polyend Tracker, or none; low notes keep its grain
                 if (xm) { om.Globals["Interpolation"] = 1; om.Globals["FT Options"] = m.Linear ? 0 : 1; }     // linear, as in FastTracker 2
                 om.Globals["Emulation"] = o.Sound == Sound.Clean ? 0 : 1;
                 om.Globals["Model"] = o.Sound == Sound.Amiga1200 ? 17 : 16;

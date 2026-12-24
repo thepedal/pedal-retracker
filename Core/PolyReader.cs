@@ -41,7 +41,7 @@ namespace PedalReTracker
         public Dictionary<int, PolyStep[,]> Patterns = new();                   // [step, track]
         public Dictionary<int, PolyInstrument> Instruments = new();             // from 0
         public double Tempo = 130;
-        public int DelayTime, DelayFeedback, DelayRate; public int DelayTone = 20000; public bool DelaySync, DelayPingPong; public double ReverbGain = 1, DelayGain = 1; public double[] TrackGain = Array.Empty<double>(); public float[] Reverb = new float[4];
+        public int DelayTime, DelayFeedback, DelayRate; public int DelayTone = 20000; public bool Smooth = true, DelaySync, DelayPingPong; public double ReverbGain = 1, DelayGain = 1; public double[] TrackGain = Array.Empty<double>(); public float[] Reverb = new float[4];
     }
 
     public static class PolyReader
@@ -89,6 +89,7 @@ namespace PedalReTracker
             q.DelayRate = p[0x11E] & 63; q.DelaySync = (p[0x11E] & 64) != 0; q.DelayPingPong = (p[0x11E] & 128) != 0;
             for (int i = 0; i < 4; i++) q.Reverb[i] = F(p, 0x418 + 4 * i);
             if (p[8] >= 14 && p.Length >= 0x600 && W(p, 0x5FE) is >= 100 and <= 20000 and var tone) q.DelayTone = tone;
+            q.Smooth = p[8] < 10 || p.Length <= 0x4F9 || p[0x4F9] != 0;       // the project's anti-aliasing: linear interpolation
             Unused(p, rep);
             // The mixer: tracks, reverb, delay, then their mutes and the dry mix.  Older firmware had fewer of these, and other scales.
             if (p[8] >= 5 && p.Length >= 0x4DE)

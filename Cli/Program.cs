@@ -7,7 +7,7 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.10.1";
+    const string Version = "0.10.2";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
   PedalReTracker song.mod [more.s3m ...] [options]
