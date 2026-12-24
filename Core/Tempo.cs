@@ -23,7 +23,7 @@ namespace PedalReTracker
         {
             var use = f.Sections.SelectMany(s => s.Rows).GroupBy(r => (r.Speed, r.Tempo)).ToDictionary(g => g.Key, g => g.Count());
             int main = use.GroupBy(u => u.Key.Speed).OrderByDescending(g => g.Sum(u => u.Value)).First().Key;
-            int natural = Math.Clamp((int)Math.Round(24.0 / main), 1, MaxTpb);     // speed 6 -> 4, 3 -> 8: BPM is then the module's tempo
+            int natural = f.Tpb > 0 ? f.Tpb : Math.Clamp((int)Math.Round(24.0 / main), 1, MaxTpb);     // speed 6 -> 4, 3 -> 8: BPM is then the module's tempo
 
             // Leave the natural TPB only for a clear gain: 0.3 % a row, on average over the song.
             double Cost(int tpb) => use.Sum(u => u.Value * Math.Min(Poor, Math.Abs(Error(u.Key.Speed, u.Key.Tempo, tpb)))) / f.Length

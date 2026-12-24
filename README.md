@@ -4,9 +4,11 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.8.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files.**
+**Version 0.10.1 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
 It is a window for Windows, and a command-line program for Windows, Linux and macOS. The songs need ReBuzz build 1850 or later and
-**Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it`, and **2.8.0** or later for `.med`.
+**Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it` and Polyend projects, and **2.8.0** or later for `.med`.
+Polyend projects with reverb or delay also need [Pedal Hallverb](https://github.com/thepedal/pedal-hallverb) 2.7 and
+[Pedal Dly PCM41](https://github.com/thepedal/pedal-dly-PCM41) 1.2, or later.
 
 ## The window
 
@@ -20,6 +22,7 @@ one is read at once: the list shows its format and length, and below it is what 
 | **STEREO WIDTH** | from mono to the module's own |
 | **AT THE END** | repeat the whole song, or loop where the module does. ReBuzz never plays what is before its loop start, so the second drops an intro. |
 | **F20 AND UP** | in `.mod` files: a tempo, or in very old songs a speed. *Work it out* takes it as a speed only if the song would last over 10 minutes otherwise. |
+| **REVERB AND DELAY** | shown instead when a Polyend project is chosen: play them on Pedal Hallverb and Pedal Dly PCM41, or leave them out |
 | **SAVE THE SONGS** | next to the module or in a folder; add a number to a name that is taken, or replace the song |
 
 **CONVERT ALL** and **ONLY THIS ONE** write the songs. Then **OPEN IN REBUZZ** starts ReBuzz with the chosen one, or
@@ -43,7 +46,8 @@ PedalReTracker song.mod [more.s3m ...] [options]
 | Option | |
 |---|---|
 | `--layout track` | one Pedal Tracker for up to 16 channels, whose tracks pan themselves (default) |
-| `--layout pan` | one for each side, or for each pan position the song uses |
+| `--layout pan` | one for each side, or for each pan position the song uses; for a Polyend project, one for each setting of the reverb and delay sends |
+| `--effects on` / `off` | for Polyend projects: add Pedal Hallverb and Pedal Dly PCM41, set like the Tracker's reverb and delay (default), or leave both out |
 | `--layout channel` | one for each channel, for mixing and effects |
 | `--sound clean` / `amiga500` / `amiga1200` | plain playback (default), or the Amiga's converter and filter. The model is set either way, so Emulation can be switched on later. |
 | `--separation 0-100` | stereo width; 100 is hard left and right, as on the Amiga (default) |
@@ -131,6 +135,33 @@ Anything left out or approximated is listed after each file.
 - OctaMED's `FF` arguments become `FE`; a finetune of -1 becomes `7F`.
 - The Amiga's filter is set once for the whole song and only heard with an Amiga sound. Stereo samples are mixed to mono.
 
+### Polyend Tracker
+
+Give it the project's folder, its `project.mt`, or a `.zip` of the folder. The song plays in Impulse Tracker mode at 32 ticks a step.
+
+- The Tracker sets a voice's pitch directly. Micro-tune (`M`), glide, slides and finetune LFOs become slides (`E`, `F`) and
+  vibratos (`U`, `H`) that keep the pitch where the Tracker has it. A note far from its key is written as the next key.
+- Filters are worked into the waves, for each note or for a few neighbouring ones, so an instrument can take several waves.
+  Overdrive and bit depth are in the waves too.
+- Wavetable and granular instruments become short looped waves, taken from the window or grain the instrument is set to.
+- Rolls are rendered into waves of their own. Their notes and volumes change too finely for commands.
+- Tempo and swing go to the Master, step by step. As on the Tracker, a tempo effect lasts to the end of its pattern, and so does a roll.
+- Micro-moves of more than half a step get a wave of their own that begins with the wait.
+- A note panned to a side is as loud there as in the middle, and quieter on the other side, as on the Tracker.
+- Volumes from older firmware are brought to today's scale, as the Tracker itself does.
+- Chance and random effects are decided once, so the song is the same every time it plays.
+- **Reverb and delay** are a Pedal Hallverb and a Pedal Dly PCM41. In ReBuzz a send is a connection, so the notes are shared
+  out over a Pedal Tracker for each setting of the sends, named after it (`Rev91_Dly10`), in every layout. The levels of those
+  connections are the sends. `--effects off` leaves both out; in the default layout that is one Pedal Tracker.
+- The delay is the same kind of delay and takes the Tracker's time, feedback, ping-pong and filter. Synced to whole steps it is set in
+  steps, unless the song changes its tempo: the Tracker's delay then keeps the time it has at the project's tempo, and so does this one.
+- The reverb is another design: its decay, damping, high cut and level are set by a table (`Core/PedalHallverb.fit.txt`) from
+  measurements of both, so it is close but not the same. Very high damping comes out a little brighter.
+- The mixer's track volumes, reverb and delay volumes and their mutes are used. Muted tracks play; a note says which they are.
+- A panned note keeps its side in the reverb and delay, where the Tracker's are fed in mono. The level is made up for.
+- Left out: MIDI instruments, the built-in synths, arpeggio, gate length, the volume, pan, filter and position LFOs, and envelopes
+  other than the volume's, and the project's equalizer, bass boost, stereo enhancer and limiter. A filter, tune or send effect on a step without a note waits for the next note.
+
 ## Reads
 
 **`.mod`:** `M.K.`, `M!K!`, `M&K!`, `N.T.`, `FLT4`, `FLT8`, `4CHN` to `9CHN`, `10CH` to `32CH`,
@@ -146,6 +177,9 @@ without instruments, 8 and 16 bit, IT 2.14 and 2.15 compressed and ADPCM-packed 
 
 **`.med`:** MED 3 and OctaMED to OctaMED Soundstudio (`MMD0` to `MMD3`, and `MMDC`), up to 64 channels, also named
 `.mmd0` to `.mmd3`, `.mmdc` or `med.*`; 8 and 16 bit samples, multi-octave, synth and hybrid sounds.
+
+**Polyend Tracker:** projects of all firmwares, with 8, 12 or 16 tracks, `.mti` with `.wav` or `.pti` instruments, and the Community
+Edition's version 6 patterns. Tried on a song from firmware 1.4; newer files only on made-up ones.
 
 Not read: songs from MED 1 and 2 (save them as a module in OctaMED), 15-sample Soundtracker files, `FEST`, packed modules.
 
@@ -170,7 +204,8 @@ dotnet publish Cli -c Release -o dist
 The first makes the window, `PedalReTrackerWindow.exe`, and needs Windows. The second makes the command line, `PedalReTracker.exe`.
 
 `Core/PedalTracker.layout.txt` lists Pedal Tracker's parameters. When Pedal Tracker
-gains one, run `tools/gen_layout.py` again.
+gains one, run `tools/gen_layout.py` again. `PedalHallverb.layout.txt` and `PedalDlyPCM41.layout.txt` are the same for the effects,
+from `PedalHallverb.cs` and `PedalDelay.cs`.
 
 ## Tests
 
@@ -196,6 +231,30 @@ RT_MODS=/path/to/mods python3 flow.py
 python3 cmp.py
 ```
 
+Polyend projects are compared with `poly_sim.cpp`, a player written after the Tracker's published firmware, a clone of
+<https://github.com/polyend/tracker-ce> needed for its volume tables. `make_test_poly.py` makes a project that uses most of
+what can go wrong; its arguments change the delay, the mixer and the tempo.
+
+```
+g++ -O2 -I../../../tracker-ce/core/AudioEngine/ConstantValues poly_sim.cpp -o poly_sim
+python3 -I ../make_test_poly.py project; mkdir ref out; ./poly_sim project ref
+dotnet run --project ../../Cli -c Release -- project --layout track --effects off --out .
+TRACKS=1 LASTFIX=1 dotnet run --project host -c Release -- project.bmxml out 44100
+python3 poly_cmp.py out ref project -v 20
+```
+
+The effects are measured in `tests/polyend_effects`, on the real Pedal Hallverb and Pedal Dly PCM41 sources (cloned next to this
+folder) and the Tracker's own reverb code. `fit.py` makes `Core/PedalHallverb.fit.txt`; do that again if the Hallverb's sound changes.
+
+```
+cd tests/polyend_effects
+dotnet build host -c Release -o bin
+g++ -O2 -I$(dirname $(find ../../../tracker-ce -name reverb.h | head -1)) pv.cpp -o pv
+python3 fit.py; python3 check_table.py
+python3 song_cmp.py song.bmxml host_dir ref /path/to/project       # song with effects, host_dir (without TRACKS) and ref as above
+python3 -I damage.py project.zip out                               # 120 damaged projects and one of version 6
+```
+
 `.med` files are compared tick by tick with `med_sim.py`, which follows OctaMED's published player routine. It takes its
 period tables from the routine's source, `proplayer.a`, found in <https://github.com/KONEY/octamed_playroutines_amiga>:
 
@@ -203,8 +262,8 @@ period tables from the routine's source, `proplayer.a`, found in <https://github
 python3 med_ticks.py /path/to/proplayer.a song.med [more.med ...]
 ```
 
-`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm`, `retracker_it_test.it`, `retracker_it_ring_test.it` and `retracker_med_test.med`
-are original modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py`, `make_test_it.py`, `make_test_ring.py` and `make_test_med.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
+`examples/retracker_test.mod`, `retracker_s3m_test.s3m`, `retracker_xm_test.xm`, `retracker_it_test.it`, `retracker_it_ring_test.it`, `retracker_med_test.med` and `retracker_poly_test.zip`
+are original modules from `tests/make_test_mod.py`, `make_test_s3m.py`, `make_test_xm.py`, `make_test_it.py`, `make_test_ring.py`, `make_test_med.py` and `make_test_poly.py` that use most of what can go wrong; `six_channels.mod` slides past the Amiga's pitch limits.
 
 ## Licence
 

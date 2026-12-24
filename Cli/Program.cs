@@ -7,15 +7,20 @@ using PedalReTracker;
 
 static class Program
 {
-    const string Version = "0.8.0";
+    const string Version = "0.10.1";
     const string Help = @"Pedal ReTracker {0}: turns a tracker module into a ReBuzz song that plays on Pedal Tracker.
 
   PedalReTracker song.mod [more.s3m ...] [options]
-  (reads .mod, .s3m, .xm, .it and OctaMED's .med; or drop such files, or a folder of them, onto PedalReTracker.exe)
+  (reads .mod, .s3m, .xm, .it, OctaMED's .med, and Polyend Tracker projects: the folder, its project.mt or a .zip of it;
+  or drop such files, or a folder of them, onto PedalReTracker.exe)
 
   --layout track      one Pedal Tracker for up to 16 channels; its tracks pan themselves (default)
-  --layout pan        one Pedal Tracker for each side, or pan position
+  --layout pan        one Pedal Tracker for each side, or pan position; for a Polyend project,
+                      for each setting of the reverb and delay sends
   --layout channel    one Pedal Tracker for each channel, for mixing and effects
+  --effects on        Polyend projects: add Pedal Hallverb and Pedal Dly PCM41, set like the
+                      Tracker's reverb and delay, with a machine for each send setting (default)
+  --effects off       leave reverb and delay out
   --sound clean       plain playback (default)
   --sound amiga500    the Amiga 500's converter and filter
   --sound amiga1200   the Amiga 1200's
@@ -40,6 +45,7 @@ static class Program
                 {
                     case "--layout": o.Layout = Next() switch { "track" => Layout.Track, "pan" => Layout.Pan, "channel" => Layout.Channel, var v => throw new ArgumentException($"Unknown layout: {v}") }; break;
                     case "--sound": o.Sound = Next() switch { "clean" => Sound.Clean, "amiga500" => Sound.Amiga500, "amiga1200" => Sound.Amiga1200, var v => throw new ArgumentException($"Unknown sound: {v}") }; break;
+                    case "--effects": o.Effects = Next() switch { "on" => true, "off" => false, var v => throw new ArgumentException($"--effects is on or off, not {v}.") }; break;
                     case "--separation": if (!int.TryParse(Next(), out o.Separation) || o.Separation is < 0 or > 100) throw new ArgumentException("--separation goes from 0 to 100."); break;
                     case "--timing": o.VBlank = Next() switch { "auto" => null, "cia" => false, "vblank" => true, var v => throw new ArgumentException($"Unknown timing: {v}") }; break;
                     case "--loop": o.ModuleLoop = Next() switch { "song" => false, "module" => true, var v => throw new ArgumentException($"Unknown loop: {v}") }; break;
@@ -47,7 +53,8 @@ static class Program
                     case "--overwrite": overwrite = true; break;
                     case "-h": case "--help": Console.WriteLine(Help, Version); return 0;
                     default:
-                        if (Directory.Exists(args[i])) files.AddRange(Directory.GetFiles(args[i]).Where(Files.IsModule).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                        if (Directory.Exists(args[i]) && File.Exists(Path.Combine(args[i], "project.mt"))) files.Add(Path.Combine(args[i], "project.mt"));
+                        else if (Directory.Exists(args[i])) files.AddRange(Directory.GetFiles(args[i]).Where(Files.IsModule).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
                         else if (args[i].StartsWith("--")) throw new ArgumentException("Unknown option: " + args[i]);
                         else files.Add(args[i]);
                         break;
@@ -72,7 +79,7 @@ static class Program
 
     static void One(string path, Options o, string outDir, bool overwrite)
     {
-        var res = Converter.Convert(File.ReadAllBytes(path), o);
+        var res = Converter.Convert(Files.Load(path), o);
         string to = Files.Save(res, path, outDir, overwrite);
 
         var s = res.Song; var len = TimeSpan.FromSeconds(res.Flat.Seconds);
@@ -80,6 +87,7 @@ static class Program
         Console.WriteLine($"  {(res.Module.Title.Length > 0 ? res.Module.Title : "(untitled)")}, {res.Module.Format}, {res.Module.Channels} channels, {(int)len.TotalMinutes}:{len.Seconds:00}");
         Console.WriteLine($"  {s.Length} rows, BPM {s.Bpm}, TPB {s.Tpb}{(res.Flat.SpeedVaries || res.Flat.TempoVaries ? ", tempo changes on the Master" : "")}; {s.Waves.Count} waves");
         foreach (var m in s.Machines) Console.WriteLine($"  {m.Name}: channel{(m.Channels.Length > 1 ? "s" : "")} {string.Join(" ", m.Channels.Select(c => c + 1))}, {m.Patterns.Count} patterns");
+        foreach (var e in s.Effects) Console.WriteLine($"  {e.Name}: {e.Library}, from {string.Join(", ", e.Inputs.Select(x => x.from.Name))}");
         foreach (var l in res.Report.Lines) Console.WriteLine("  note: " + l);
     }
 }

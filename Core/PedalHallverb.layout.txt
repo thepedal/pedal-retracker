@@ -1,0 +1,20 @@
+G|Word|Pre Delay|Pre-delay before reverb onset (0–500 ms)|0|500|65535|20|State
+G|Byte|Decay|Reverb tail decay time (RT60 shown depends on Size)|0|100|255|50|State
+G|Byte|Damping|High-band decay time relative to Decay (1.00x = none, 0.20x = very dark)|0|100|255|40|State
+G|Byte|Size|Room scale — 100% = standard hall, 200% = huge space|10|200|255|100|State
+G|Byte|Mod Rate|LFO speed for tank modulation (0–5 Hz)|0|100|255|15|State
+G|Byte|Mod Depth|LFO depth — higher = lush chorus-like shimmer|0|100|255|25|State
+G|Byte|Low Cut|High-pass on input — keeps bass out of the reverb (20–800 Hz)|0|100|255|10|State
+G|Byte|Early Mix|Early reflections level — adds room impact before the tail|0|100|255|25|State
+G|Byte|Width|Stereo spread of reverb tail (0% = mono, 100% = full stereo)|0|100|255|85|State
+G|Byte|Wet Level|Reverb (wet) output level|0|100|255|30|State
+G|Byte|Dry Level|Direct (dry) signal level|0|100|255|100|State
+G|Byte|Freeze|Infinite sustain — decay locked to 1.0, input muted|0|1|255|0|State
+G|Byte|Bass Mult|Low-band decay time relative to Decay (0.50x–2.00x)|0|30|255|10|State
+G|Byte|Crossover|Split point between low and mid bands for Bass Mult (100 Hz–1 kHz)|0|100|255|60|State
+G|Byte|Damp Freq|Where Damping starts (high-shelf midpoint, 1–12 kHz)|0|100|255|72|State
+G|Byte|Wet Low Cut|High-pass on the reverb output only (Off, 20 Hz–1 kHz)|0|100|255|0|State
+G|Byte|Wet High Cut|Low-pass on the reverb output only (1–20 kHz, Off)|0|100|255|100|State
+G|Byte|Diffusion|Echo density — lower = grainier onset with distinct early echoes|0|100|255|100|State
+G|Byte|ER Pattern|Early reflection pattern (room shape)|0|4|255|0|State
+G|Byte|ER Size|Scales the early reflection times (50%–200%)|0|100|255|50|State

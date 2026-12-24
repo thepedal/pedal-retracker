@@ -25,7 +25,7 @@ namespace PedalReTracker
     public sealed class FlatSong
     {
         public List<Section> Sections = new();
-        public int Length, LoopStart;
+        public int Length, LoopStart, Tpb;      // Tpb: rows to the beat, 0 = work it out
         public HashSet<int> Reached = new();
         public bool Loops = true;
         public double Seconds;
@@ -93,6 +93,7 @@ namespace PedalReTracker
         public static FlatSong Run(Module m, Report rep)
         {
             if (m.Kind == Kind.It) return Finish(m, RunIt(m), rep);
+            if (m.Kind == Kind.Poly) return Finish(m, RunPoly(m), rep);
             if (m.Kind == Kind.Med) return Finish(m, RunMed(m), rep);
             var f = new FlatSong(); bool xm = m.Kind == Kind.Xm, mod = m.Kind != Kind.S3m;      // mod: ProTracker's rules, most of which FastTracker 2 shares
             int ch = m.Channels, ord = 0, row = 0, speed = m.Speed, brk = 0; double tempo = m.Tempo, global = m.GlobalVolume;

@@ -34,9 +34,9 @@ class P0 {
     int pos=0; bool playing=true; var rw=new ReadOnlyCollection<IWave>(waves); var wt=Px.Make<IWavetable>(("get_Waves",_=>rw)); var song=Px.Make<ISong>(("get_Wavetable",_=>wt),("get_PlayPosition",_=>pos)); var buzz=Px.Make<IBuzz>(("get_Song",_=>song),("get_Playing",_=>playing),("get_OverrideAudioDriver",_=>Environment.GetEnvironmentVariable("OFFLINE")=="1"));
     var graph=Px.Make<IMachineGraph>(("get_Buzz",_=>buzz));
     var ms=x.Element("Machines").Elements().ToList(); var ed=ms.Where(m=>m.Element("Library").Value=="Modern Pattern Editor").ToDictionary(m=>m.Element("Name").Value);
-    var con=x.Element("MachineConnections").Elements().ToDictionary(c=>c.Element("Source").Value); foreach(var e in ed.Keys) if(!con.ContainsKey(e)) throw new Exception("editor not connected");
+    var con=x.Element("MachineConnections").Elements().Where(c=>c.Element("Destination").Value=="Master").ToDictionary(c=>c.Element("Source").Value); foreach(var e in ed.Keys) if(!con.ContainsKey(e)) throw new Exception("editor not connected");
     var seqs=x.Element("Sequences").Elements().ToDictionary(s=>Dec(s.Element("Machine").Value)); var L=new List<Mach>(); Mach master=null; int bpm=0,tpb=0;
-    foreach(var m in ms){ string lib=m.Element("Library").Value; if(lib=="Modern Pattern Editor") continue; var q=new Mach{Name=Dec(m.Element("Name").Value)}; var pg=m.Element("ParameterGroups").Elements().ToList();
+    foreach(var m in ms){ string lib=m.Element("Library").Value; if(lib=="Modern Pattern Editor"||m.Element("Type").Value=="Effect") continue; var q=new Mach{Name=Dec(m.Element("Name").Value)}; var pg=m.Element("ParameterGroups").Elements().ToList();
       var gl=pg[1].Element("Parameters").Elements().ToList(); q.Globals=gl.Count; var tl=pg[2].Element("Parameters").Elements().ToList(); q.Tracks=V(pg[2],"TrackCount"); var lens=m.Element("Patterns").Elements().ToDictionary(p=>p.Element("Name").Value,p=>V(p,"Length"));
       int GV(XElement p)=>V(p.Element("Values").Elements().First(),"Value");
       q.Pats=Blob(Convert.FromBase64String(ed[m.Element("EditorMachine").Value].Element("Data").Value),q.Name,lens,q.Globals+q.Tracks*tl.Count);

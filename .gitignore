@@ -6,3 +6,10 @@ dist/
 tests/playback/panref
 __pycache__/
 examples/*.bmxml
+tests/polyend_effects/bin/
+tests/polyend_effects/work*/
+tests/polyend_effects/pv
+tests/polyend_effects/table.txt
+tests/playback/poly_sim
+tests/playback/out/
+tests/playback/project*

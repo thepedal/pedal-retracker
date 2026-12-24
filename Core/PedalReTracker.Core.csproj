@@ -11,5 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="PedalTracker.layout.txt" LogicalName="PedalTracker.layout.txt" />
+    <EmbeddedResource Include="PedalHallverb.layout.txt" LogicalName="PedalHallverb.layout.txt" />
+    <EmbeddedResource Include="PedalDlyPCM41.layout.txt" LogicalName="PedalDlyPCM41.layout.txt" />
+    <EmbeddedResource Include="PedalHallverb.fit.txt" LogicalName="PedalHallverb.fit.txt" />
   </ItemGroup>
 </Project>

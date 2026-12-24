@@ -1,0 +1,11 @@
+G|Byte|Time Mode|Units used for the Delay parameter|0|2|255|0|State
+G|Word|Delay|Delay time (unit set by Time Mode)|1|65534|65535|250|State
+G|Byte|Feedback|Feedback amount 0–99 %|0|99|255|40|State
+G|Byte|Mix|Wet/dry mix (0 = dry, 100 = wet)|0|100|255|50|State
+G|Byte|HF Damp|High-frequency damping in the feedback path|0|100|255|20|State
+G|Byte|LFO Rate|Modulation rate: 0 = off, 100 ≈ 10 Hz|0|100|255|0|State
+G|Byte|LFO Depth|Modulation depth: 0 = none, 100 = 25 ms|0|100|255|0|State
+G|Byte|Ping Pong|Stereo ping-pong delay routing|0|1|255|0|State
+G|Byte|Filter Type|Echo filter: off / lowpass / highpass / bandpass / notch|0|4|255|0|State
+G|Word|Filter Cutoff|Echo filter cutoff / centre frequency (20 Hz – 20 kHz)|0|1000|65535|600|State
+G|Word|Filter Bandwidth|Echo filter bandwidth (10 Hz – 20 kHz); Q = cutoff / bandwidth|0|1000|65535|680|State

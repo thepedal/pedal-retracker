@@ -38,7 +38,7 @@ namespace PedalReTracker
         public bool PlayWholeFirst;         // ProTracker: a loop from 0 starts after one full pass
     }
 
-    public enum Kind { Mod, S3m, Xm, It, Med }
+    public enum Kind { Mod, S3m, Xm, It, Med, Poly }
 
     public sealed class Module
     {
@@ -46,6 +46,7 @@ namespace PedalReTracker
         public Kind Kind;
         public string Title = "", Format = "";
         public int Channels, Speed = 6, Restart; public double Tempo = 125;
+        public PolySong Poly;                   // Polyend Tracker
         public bool FastTracker;                // made on a PC: no Amiga pitch limits
         public bool VBlank;                     // every F command is a speed; the tempo stays at 125
         public List<Cell[,]> Patterns = new();  // [row, channel]

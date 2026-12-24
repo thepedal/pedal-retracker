@@ -17,7 +17,7 @@ namespace PedalReTracker
     /// <summary>Which machine plays each channel, row by row.</summary>
     sealed class Placement
     {
-        public sealed class Group { public string Name; public double Pan; public int[] Channels; }
+        public sealed class Group { public string Name; public double Pan; public int[] Channels; public int Rev, Dly; public double L = 1, R = 1; }        // Rev, Dly: a Polyend project's sends; L, R: how loud its panned notes are there
         public List<Group> Groups = new();
         // One machine for up to 16 channels: the tracks pan themselves.  Each channel's pan, row by row; otherwise null.
         public List<double[,]> At; public bool Follow; public int Separation = 100;     // Follow: the module's pan commands stay

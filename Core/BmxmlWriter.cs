@@ -14,10 +14,11 @@ namespace PedalReTracker
     {
         sealed record P(bool Track, string Type, string Name, string Desc, int Min, int Max, int No, int Def, string Flags);
 
-        static readonly P[] Tracker = Load();
-        static P[] Load()
+        static readonly P[] Tracker = Load("PedalTracker.layout.txt");
+        static readonly Dictionary<string, P[]> Effects = new() { ["Pedal Hallverb"] = Load("PedalHallverb.layout.txt"), ["Pedal Dly PCM41"] = Load("PedalDlyPCM41.layout.txt") };
+        static P[] Load(string file)
         {
-            using var r = new StreamReader(typeof(BmxmlWriter).Assembly.GetManifestResourceStream("PedalTracker.layout.txt"));
+            using var r = new StreamReader(typeof(BmxmlWriter).Assembly.GetManifestResourceStream(file));
             return r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r').Split('|')).Select(a =>
                 new P(a[0] == "T", a[1], a[2], a[3], int.Parse(a[4]), int.Parse(a[5]), int.Parse(a[6]), int.Parse(a[7]), a[8])).ToArray();
         }
@@ -75,9 +76,9 @@ namespace PedalReTracker
                 }
                 El("TrackCount", tracks); Close("ParameterGroup");
             }
-            void Tail(string type, double x, double y)
+            void Tail(string type, double x, double y, int latency = 0)
             {
-                W("<Attributes />"); El("Type", type); El("X", x); El("Y", y); El("IsMuted", "false"); El("MIDIInputChannel", -1); El("OverrideLatency", 0);
+                W("<Attributes />"); El("Type", type); El("X", x); El("Y", y); El("IsMuted", "false"); El("MIDIInputChannel", -1); El("OverrideLatency", latency);
                 El("OversampleFactor", 1); El("IsWireless", "false"); El("BaseOctave", 4); El("ParameterWindowVisible", "false"); El("GUIWindowVisible", "false"); El("IsBypassed", "false");
             }
             void Patterns(OutMachine m)
@@ -101,7 +102,8 @@ namespace PedalReTracker
 
             Open("Machine"); El("Library", "Master"); El("EditorMachine", EditorName(1)); El("Name", "Master"); Patterns(s.Master);
             Open("ParameterGroups");
-            Group("Input", InputP, s.Machines.Count, (p, t) => p.Name == "Amp" ? s.Machines[t].Amp : s.Machines[t].Pan);
+            var toMaster = s.Machines.Select(m => (m.Amp, m.Pan)).Concat(s.Effects.Select(e => (e.Amp, Pan: 16384))).ToArray();
+            Group("Input", InputP, toMaster.Length, (p, t) => p.Name == "Amp" ? toMaster[t].Amp : toMaster[t].Pan);
             Group("Global", MasterP, 1, (p, t) => p.Name == "BPM" ? s.Bpm : p.Name == "TPB" ? s.Tpb : 0);
             Group("Track", Array.Empty<P>(), 0, null);
             Close("ParameterGroups"); Tail("Master", 0, 0); Close("Machine");
@@ -117,6 +119,17 @@ namespace PedalReTracker
                 Group("Track", trk, n, (p, t) => p.Type == "Note" ? 0 : p.Name == "Pan" && m.TrackPan != null ? m.TrackPan[t] : p.Def);        // a stored note would sound on load
                 Close("ParameterGroups"); Tail("Generator", m.X, m.Y); Close("Machine");
                 Editor(i + 2, Blob(m.Name, m.Patterns, glob.Length, n, trk.Length));
+            }
+            // Effects have an empty pattern, as ReBuzz gives a new machine.
+            for (int i = 0; i < s.Effects.Count; i++)
+            {
+                var e = s.Effects[i]; var ps = Effects[e.Library]; int ed = s.Machines.Count + 2 + i; var rest = new OutMachine { Name = e.Name, Patterns = { new OutPattern { Name = "00", Length = 16 } } };
+                foreach (var k in e.Globals) if (!ps.Any(p => p.Name == k.Key && k.Value >= p.Min && k.Value <= p.Max)) throw new InvalidOperationException($"{e.Library}: {k.Key} = {k.Value}");
+                Open("Machine"); El("Library", e.Library); El("Data", "AgAAAAA="); El("EditorMachine", EditorName(ed)); El("Name", Enc(e.Name)); Patterns(rest);
+                Open("ParameterGroups"); Group("Input", InputP, e.Inputs.Count, (p, t) => p.Name == "Amp" ? e.Inputs[t].amp : e.Inputs[t].pan);
+                Group("Global", ps, 1, (p, t) => e.Globals.TryGetValue(p.Name, out int v) ? v : p.Def); Group("Track", Array.Empty<P>(), 0, null);
+                Close("ParameterGroups"); Tail("Effect", e.X, e.Y, -1); Close("Machine");
+                Editor(ed, Blob(e.Name, rest.Patterns, ps.Length, 0, 0));
             }
             Close("Machines"); W("<MachineGroup />");
 
@@ -143,14 +156,19 @@ namespace PedalReTracker
             Close("Waves");
 
             Open("MachineConnections");
-            void Con(string src, int amp, int pan)
+            void Con(string src, int amp, int pan, string to = "Master")
             {
-                Open("MachineConnection"); El("Source", src); El("Destination", "Master"); El("Amp", amp); El("Pan", pan); El("SourceChannel", 0); El("DestinationChannel", 0);
+                Open("MachineConnection"); El("Source", src); El("Destination", to); El("Amp", amp); El("Pan", pan); El("SourceChannel", 0); El("DestinationChannel", 0);
                 foreach (var x in new[] { "SourceChannels", "DestinationChannels" }) { Open(x); El("int", 0); Close(x); }
                 Close("MachineConnection");
             }
             Con(EditorName(1), 16384, 16384);
             for (int i = 0; i < s.Machines.Count; i++) { Con(Enc(s.Machines[i].Name), s.Machines[i].Amp, s.Machines[i].Pan); Con(EditorName(i + 2), 16384, 16384); }
+            for (int i = 0; i < s.Effects.Count; i++)
+            {
+                var e = s.Effects[i]; foreach (var x in e.Inputs) Con(Enc(x.from.Name), x.amp, x.pan, Enc(e.Name));
+                Con(Enc(e.Name), e.Amp, 16384); Con(EditorName(s.Machines.Count + 2 + i), 16384, 16384);
+            }
             Close("MachineConnections");
 
             El("InfoText", Esc(s.Info).Replace("\n", "&#xD;\n"));

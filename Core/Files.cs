@@ -14,11 +14,19 @@ namespace PedalReTracker
         public static bool IsModule(string path)
         {
             var n = Path.GetFileName(path);
+            if (IsProject(path)) return true;
             return Ends.Any(e => n.EndsWith(e, StringComparison.OrdinalIgnoreCase)) || Starts.Any(s => n.StartsWith(s, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>A Polyend Tracker project, by its project.mt.  Its folder gives the song its name.</summary>
+        public static bool IsProject(string path) => Path.GetFileName(path).Equals("project.mt", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>What the converter reads: the file, or a Polyend Tracker project's folder packed into one.</summary>
+        public static byte[] Load(string path) => PolyReader.Pack(path) ?? File.ReadAllBytes(path);
+
         public static string SongName(string path)
         {
+            if (IsProject(path)) return Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(path))) is { Length: > 0 } d ? d : "project";
             var n = Path.GetFileName(path);
             return Starts.Any(s => n.StartsWith(s, StringComparison.OrdinalIgnoreCase)) ? n.Substring(4) : Path.GetFileNameWithoutExtension(n);
         }

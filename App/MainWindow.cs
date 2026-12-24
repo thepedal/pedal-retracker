@@ -106,7 +106,7 @@ namespace PedalReTracker.App
                 var r = new Rect(24, LISTY + 14, LW - 48, ROWS * ROW - 30);
                 Box(dc, _over ? 0x2E2A22u : DARK, r, _over ? HOT : 0x55514Au, 2);
                 Middle(dc, Jobs.Searching ? "Looking..." : "Drop modules here", Head, 24, _over ? HOT : PAPER, new Rect(r.Left, r.Top + 60, r.Width, 40));
-                Middle(dc, ".mod   .s3m   .xm   .it   .med", Mono, 13, GREY, new Rect(r.Left, r.Top + 108, r.Width, 24));
+                Middle(dc, ".mod   .s3m   .xm   .it   .med   Polyend .zip", Mono, 13, GREY, new Rect(r.Left, r.Top + 108, r.Width, 24));
                 Middle(dc, "Files, or whole folders", Ui, 13, GREY, new Rect(r.Left, r.Top + 136, r.Width, 24));
                 Spot_(r, AddFiles);
                 return;
@@ -171,7 +171,7 @@ namespace PedalReTracker.App
             void Title(string s) { Words(dc, s, Bold, 10, ACC, RX, y); y += 18; }
 
             Title("LAYOUT");
-            var lay = new[] { (Layout.Track, "One machine", "All channels on its tracks. Compact."), (Layout.Pan, "By side", "One for each side, or pan position."), (Layout.Channel, "By channel", "One each, for mixing and effects.") };
+            var lay = new[] { (Layout.Track, "One machine", "All channels on its tracks. Compact."), (Layout.Pan, "By side", "One for each side, pan or Polyend send."), (Layout.Channel, "By channel", "One each, for mixing and effects.") };
             for (int k = 0; k < 3; k++)
             {
                 var (l, name, text) = lay[k]; bool on = _c.Layout == l; var r = new Rect(RX + k * 142, y, 136, 98);
@@ -195,8 +195,16 @@ namespace PedalReTracker.App
 
             Title("AT THE END");
             Options3(dc, ref y, new[] { "Start the song over", "Loop as the module does" }, _c.ModuleLoop ? 1 : 0, k => Set(c => c.ModuleLoop = k == 1));
-            Title("IN .MOD FILES, F20 AND UP IS A");
-            Options3(dc, ref y, new[] { "Work it out", "Tempo", "Speed" }, _c.VBlank == null ? 0 : _c.VBlank == false ? 1 : 2, k => Set(c => c.VBlank = k == 0 ? null : k == 2));
+            if (items.FirstOrDefault(i => i.Path == _chosen)?.Polyend == true)      // a Polyend project has no use for the other question
+            {
+                Title("REVERB AND DELAY");
+                Options3(dc, ref y, new[] { "Hallverb and Dly PCM41", "Leave them out" }, _c.Effects ? 0 : 1, k => Set(c => c.Effects = k == 0));
+            }
+            else
+            {
+                Title("IN .MOD FILES, F20 AND UP IS A");
+                Options3(dc, ref y, new[] { "Work it out", "Tempo", "Speed" }, _c.VBlank == null ? 0 : _c.VBlank == false ? 1 : 2, k => Set(c => c.VBlank = k == 0 ? null : k == 2));
+            }
 
             Title("SAVE THE SONGS");
             Options3(dc, ref y, new[] { "Next to the module", _c.UseFolder ? "In " + Short(_c.Folder) : "In a folder..." }, _c.UseFolder ? 1 : 0, k => { if (k == 0) Set(c => c.UseFolder = false); else PickFolder(); }, 26);
@@ -276,7 +284,7 @@ namespace PedalReTracker.App
             var d = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Add modules", Multiselect = true,
-                Filter = "Tracker modules|*.mod;*.s3m;*.xm;*.it;*.med;*.mmd0;*.mmd1;*.mmd2;*.mmd3;*.mmdc;mod.*;med.*|All files (*.*)|*.*",
+                Filter = "Tracker modules|*.mod;*.s3m;*.xm;*.it;*.med;*.mmd0;*.mmd1;*.mmd2;*.mmd3;*.mmdc;mod.*;med.*;project.mt;*.zip|All files (*.*)|*.*",
             };
             if (d.ShowDialog(Window.GetWindow(this)) == true) { _say = ""; Jobs.Add(d.FileNames); }
         }

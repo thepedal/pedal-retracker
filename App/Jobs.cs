@@ -19,15 +19,16 @@ namespace PedalReTracker.App
     /// <summary>What is known of one module.  Never changed: a new one takes its place.</summary>
     internal sealed record Item(string Path, State State = State.Waiting, string Title = "", string Kind = "", string Length = "", string[] Facts = null, string[] Notes = null, string Song = null, string Error = null)
     {
-        public string Name => System.IO.Path.GetFileName(Path);
+        public string Name => Files.IsProject(Path) ? Files.SongName(Path) : System.IO.Path.GetFileName(Path);
+        public bool Polyend => Files.IsProject(Path) || Kind == "POLY";
     }
 
     internal sealed class Choices
     {
         public Layout Layout = Layout.Track; public Sound Sound = Sound.Clean; public int Width = 100;
-        public bool ModuleLoop, Overwrite, UseFolder; public bool? VBlank; public string Folder = "", ReBuzz = "";
+        public bool ModuleLoop, Overwrite, UseFolder, Effects = true; public bool? VBlank; public string Folder = "", ReBuzz = "";
 
-        public Options Options => new Options { Layout = Layout, Sound = Sound, Separation = Width, ModuleLoop = ModuleLoop, VBlank = VBlank };
+        public Options Options => new Options { Layout = Layout, Sound = Sound, Separation = Width, ModuleLoop = ModuleLoop, VBlank = VBlank, Effects = Effects };
         public string OutFolder => UseFolder && Folder.Length > 0 ? Folder : null;
         public Choices Copy() => (Choices)MemberwiseClone();
 
@@ -51,6 +52,7 @@ namespace PedalReTracker.App
                         case "ModuleLoop": c.ModuleLoop = v == "True"; break;
                         case "Overwrite":  c.Overwrite = v == "True"; break;
                         case "UseFolder":  c.UseFolder = v == "True"; break;
+                        case "Effects":    c.Effects = v != "False"; break;
                         case "VBlank": c.VBlank = v == "True" ? true : v == "False" ? false : null; break;
                         case "Folder": c.Folder = v; break;
                         case "ReBuzz": c.ReBuzz = v; break;
@@ -70,7 +72,7 @@ namespace PedalReTracker.App
                 File.WriteAllLines(file, new[]
                 {
                     "Layout=" + Layout, "Sound=" + Sound, "Width=" + Width.ToString(CultureInfo.InvariantCulture), "ModuleLoop=" + ModuleLoop, "Overwrite=" + Overwrite,
-                    "UseFolder=" + UseFolder, "VBlank=" + (VBlank?.ToString() ?? "Auto"), "Folder=" + Folder, "ReBuzz=" + ReBuzz,
+                    "UseFolder=" + UseFolder, "Effects=" + Effects, "VBlank=" + (VBlank?.ToString() ?? "Auto"), "Folder=" + Folder, "ReBuzz=" + ReBuzz,
                 });
             }
             catch { }
@@ -123,7 +125,7 @@ namespace PedalReTracker.App
             lock (_lock)
             {
                 var o = _choices; _choices = c.Copy(); _look = path;
-                if (o.Layout != c.Layout || o.Sound != c.Sound || o.Width != c.Width || o.ModuleLoop != c.ModuleLoop || o.VBlank != c.VBlank)
+                if (o.Layout != c.Layout || o.Sound != c.Sound || o.Width != c.Width || o.ModuleLoop != c.ModuleLoop || o.VBlank != c.VBlank || o.Effects != c.Effects)
                     foreach (var i in _items) if (i.State != State.Waiting) _stale.Add(i.Path);
                 Monitor.PulseAll(_lock);
             }
@@ -216,7 +218,7 @@ namespace PedalReTracker.App
             try
             {
                 if (new FileInfo(path).Length > 256 << 20) throw new ModuleException("This file is far too large for a module.");
-                var r = Converter.Convert(File.ReadAllBytes(path), c.Options);
+                var r = Converter.Convert(Files.Load(path), c.Options);
                 string song = save ? Files.Save(r, path, c.OutFolder, c.Overwrite) : old?.Song;
                 var len = TimeSpan.FromSeconds(r.Flat.Seconds); var s = r.Song;
                 var facts = new List<string>
@@ -224,7 +226,7 @@ namespace PedalReTracker.App
                     $"{r.Module.Format}, {r.Module.Channels} channels",
                     $"{s.Length} rows, BPM {s.Bpm}, TPB {s.Tpb}{(r.Flat.SpeedVaries || r.Flat.TempoVaries ? ", tempo changes" : "")}, {s.Waves.Count} waves",
                     s.Machines.Count == 1 ? $"One Pedal Tracker, {s.Machines[0].Patterns.Count} patterns"
-                        : $"{s.Machines.Count} Pedal Trackers: {string.Join(", ", s.Machines.Take(8).Select(m => m.Name))}{(s.Machines.Count > 8 ? " and more" : "")}",
+                        : $"{s.Machines.Count} Pedal Trackers: {string.Join(", ", s.Machines.Take(8).Select(m => m.Name))}{(s.Machines.Count > 8 ? " and more" : "")}" + (s.Effects.Count > 0 ? ", and " + string.Join(" and ", s.Effects.Select(e => e.Library)) : ""),
                 };
                 n = new Item(path, song != null ? State.Saved : State.Ready, r.Module.Title, r.Module.Kind.ToString().ToUpperInvariant(), $"{(int)len.TotalMinutes}:{len.Seconds:00}", facts.ToArray(), r.Report.Lines.Select(Say).ToArray(), song);
                 ok = true;

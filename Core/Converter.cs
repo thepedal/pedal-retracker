@@ -17,6 +17,7 @@ namespace PedalReTracker
         public bool ModuleLoop;             // set ReBuzz's loop start where the module loops; the part before it is then never played
         public bool? VBlank;                // null = work it out
         public int Separation = 100;        // 0 = mono, 100 = hard left and right, as on the Amiga
+        public bool Effects = true;         // Polyend projects: add Pedal Hallverb and Pedal Dly PCM41, set like the Tracker's reverb and delay
         public Options With(Layout l) { var o = (Options)MemberwiseClone(); o.Layout = l; return o; }
     }
 
@@ -50,6 +51,13 @@ namespace PedalReTracker
         public List<(int start, int length, string pattern)> Sequence = new();
     }
 
+    public sealed class OutEffect
+    {
+        public string Library, Name; public int Amp = 16384; public double X, Y;       // Amp: to the Master
+        public Dictionary<string, int> Globals = new();
+        public List<(OutMachine from, int amp, int pan)> Inputs = new();
+    }
+
     public sealed class OutWave
     {
         public int Index; public string Name; public short[] Data; public int LoopStart, LoopEnd, Rate, Root; public bool Loop; public double Volume;
@@ -58,7 +66,7 @@ namespace PedalReTracker
     public sealed class OutSong
     {
         public string Title, Info; public int Bpm, Tpb, Length, LoopStart; public bool Loops;
-        public OutMachine Master; public List<OutMachine> Machines = new(); public List<OutWave> Waves = new();
+        public OutMachine Master; public List<OutMachine> Machines = new(); public List<OutEffect> Effects = new(); public List<OutWave> Waves = new();
     }
 
     public sealed class Result
@@ -88,13 +96,15 @@ namespace PedalReTracker
             var song = new OutSong { Title = m.Title, Bpm = t[f.Sections[0].Rows[0]].bpm, Tpb = t[f.Sections[0].Rows[0]].tpb, Length = f.Length, LoopStart = o.ModuleLoop ? f.LoopStart : 0, Loops = f.Loops };
 
             SortedSet<int> used; bool ledOn = false; Placement place = null; List<Cell[,]> cells;
-            if (m.Kind == Kind.Med) cells = PrepareMed(m, f, o, rep, out used, out place, out ledOn);
+            if (m.Kind == Kind.Poly) cells = PreparePoly(m, f, o, rep, out used, out place);
+            else if (m.Kind == Kind.Med) cells = PrepareMed(m, f, o, rep, out used, out place, out ledOn);
             else if (m.Kind == Kind.It) cells = PrepareIt(m, f, o, rep, out used, out place);
             else if (m.Kind == Kind.Xm) cells = PrepareXm(m, f, o, rep, out used, out place);
             else if (m.Kind == Kind.S3m) cells = PrepareS3m(m, f, o, rep, out used, out place);
             else { place = PlaceMod(m, f, o); cells = Prepare(m, f, rep, place, out used, out ledOn); }
             MakeWaves(m, used, song, rep);
             MakeMachines(m, f, o, song, cells, place, ledOn);
+            if (m.Kind == Kind.Poly && o.Effects) ConnectEffects(m, f, song, place, rep);
             MakeMaster(f, t, song);
             if (t.WorstError > 0.0002)
                 rep.Add($"ReBuzz has whole BPM values only, so some rows are up to {t.WorstError * 100:0.00} % off; {Math.Abs(t.Drift):0.00} s over the whole song");
@@ -102,7 +112,7 @@ namespace PedalReTracker
             if (f.Loops && f.LoopStart > 0) rep.Add(o.ModuleLoop
                 ? $"The loop starts at row {f.LoopStart}, as in the module. ReBuzz never plays what is before a loop start"
                 : $"The module loops back to row {f.LoopStart}. ReBuzz can't play an intro before a loop start, so here the whole song repeats (--loop module changes that)");
-            if (!f.Loops) rep.Add($"The module stops itself at the end ({(m.Kind == Kind.Med ? "0FFE" : "F00")}), so ReBuzz's loop is off");
+            if (!f.Loops) rep.Add($"The module stops itself at the end ({(m.Kind == Kind.Poly ? "tempo Stp" : m.Kind == Kind.Med ? "0FFE" : "F00")}), so ReBuzz's loop is off");
             song.Info = Info(m, o, song);
             return new Result { Module = m, Flat = f, Tempo = t, Song = song, Report = rep };
         }
@@ -253,7 +263,7 @@ namespace PedalReTracker
 
         static void MakeMachines(Module m, FlatSong f, Options o, OutSong song, List<Cell[,]> cells, Placement place, bool ledOn)
         {
-            bool s3m = m.Kind == Kind.S3m, xm = m.Kind == Kind.Xm, it = m.Kind == Kind.It, med = m.Kind == Kind.Med; int speedCmd = s3m || it ? 0x01 : med ? 0x09 : 0x0F, topSpeed = s3m || it ? 254 : med ? 32 : 31, speedParam = BmxmlWriter.GlobalIndex("Speed");
+            bool s3m = m.Kind == Kind.S3m, xm = m.Kind == Kind.Xm, poly = m.Kind == Kind.Poly, it = m.Kind == Kind.It || poly, med = m.Kind == Kind.Med; int speedCmd = s3m || it ? 0x01 : med ? 0x09 : 0x0F, topSpeed = s3m || it ? 254 : med ? 32 : 31, speedParam = BmxmlWriter.GlobalIndex("Speed");
 
             // ReBuzz's pan adds up to 3 dB at the sides.
             double sep = Math.Clamp(o.Separation, 0, 100) / 100.0, peak = 0;
@@ -284,7 +294,7 @@ namespace PedalReTracker
                 Place(om, g, place.Groups.Count);
                 om.Globals["Mode"] = med ? 2 : it ? 4 : xm ? 6 : s3m ? 3 : m.FastTracker ? 5 : 1;
                 om.Globals["Speed"] = Math.Min(s3m || it || med ? 32 : 31, f.Sections[0].Rows[0].Speed);
-                om.Globals["Retrigger"] = s3m || xm || it ? 0 : 1;
+                om.Globals["Retrigger"] = !poly && (s3m || xm || it) ? 0 : 1;
                 if (med) om.Globals["MED Options"] = (m.HexVolume ? 1 : 0) | (m.FastSlides ? 0 : 2);
                 if (it) om.Globals["IT Options"] = (m.Linear ? 0 : 1) | (m.OldEffects ? 2 : 0) | (m.CompatG ? 4 : 0);
                 if (xm) { om.Globals["Interpolation"] = 1; om.Globals["FT Options"] = m.Linear ? 0 : 1; }     // linear, as in FastTracker 2
@@ -308,7 +318,7 @@ namespace PedalReTracker
                         for (int t = 0; t < ch.Length; t++)
                         {
                             var k = place.Where[si][r, ch[t]] == g ? cells[si][r, ch[t]] : default;
-                            if (cuts.Contains((si, r)) && cuts[(si, r)].Contains(ch[t])) k = xm ? new Cell { HasVol = true } : new Cell { Note = 255 };      // in FastTracker 2 a note-off would start the fade-out
+                            if (cuts.Contains((si, r)) && cuts[(si, r)].Contains(ch[t])) k = xm ? new Cell { HasVol = true } : poly ? new Cell { Cmd = IT_NOTE } : new Cell { Note = 255 };      // in FastTracker 2 a note-off would start the fade-out
                             if (k.Note > 0) p.Put(t, NOTE, r, k.Note == 255 ? 255 : BuzzNote(k.Note));
                             if (k.Ins > 0) p.Put(t, WAVE, r, k.Ins);
                             if (k.HasVol) p.Put(t, VOL, r, k.Vol);
@@ -387,11 +397,15 @@ namespace PedalReTracker
         {
             var b = new StringBuilder();
             b.Append(m.Title.Length > 0 ? m.Title : "Untitled").Append($". Converted by Pedal ReTracker from {("AEIO".Contains(m.Format[0]) ? "an" : "a")} {m.Format}, {m.Channels} channels.\n");
-            b.Append($"Needs Pedal Tracker {(m.Kind == Kind.Med ? "2.8 or later, in OctaMED mode" : m.Kind == Kind.It ? "2.6 or later, in Impulse Tracker mode" : m.Kind == Kind.Xm ? "2.5 or later, in FastTracker 2 mode" : m.Kind == Kind.S3m ? "2.5 or later, in Scream Tracker 3 mode" : m.FastTracker ? "2.5 or later, in FastTracker 1 mode" : "2.5 or later, in ProTracker mode")}. 1 row = 1 module row. Notes, commands, pattern numbers and wave numbers are the module's own; a letter after a pattern number marks a version of it.\n");
+            b.Append($"Needs Pedal Tracker {(m.Kind == Kind.Med ? "2.8 or later, in OctaMED mode" : m.Kind is Kind.It or Kind.Poly ? "2.7 or later, in Impulse Tracker mode" : m.Kind == Kind.Xm ? "2.5 or later, in FastTracker 2 mode" : m.Kind == Kind.S3m ? "2.5 or later, in Scream Tracker 3 mode" : m.FastTracker ? "2.5 or later, in FastTracker 1 mode" : "2.5 or later, in ProTracker mode")}. {(m.Kind == Kind.Poly ? "1 row = 1 step. Pattern numbers are the project's own; commands are Pedal Tracker's, for the same pitch and volume" : "1 row = 1 module row. Notes, commands, pattern numbers and wave numbers are the module's own")}; a letter after a pattern number marks a version of it.\n");
             foreach (var x in song.Machines) b.Append(x.Name).Append(": channel").Append(x.Channels.Length > 1 ? "s " : " ").Append(string.Join(" ", x.Channels.Select(c => c + 1))).Append('\n');
             if (m.Kind == Kind.Xm || m.Kind == Kind.It) b.Append("Envelopes and auto-vibrato are inside the machines. An instrument's first sample has its wave number; further samples follow after the last instrument.\n");
             if (m.Kind == Kind.Med) b.Append("Synth sounds, holds and track volumes are inside the machines. Command 38 keeps a held note going, where OctaMED looks at the next line.\n");
-            var text = (m.Kind == Kind.It && m.UseInstruments ? m.ItInstruments.Select(x => x.Name).Concat(m.SampleNames) : m.Kind == Kind.It ? m.SampleNames : m.Kind == Kind.Med ? m.MedInstruments.Select(x => x.Name) : m.Kind == Kind.Xm ? m.Instruments.Select(x => x.Name) : m.Samples.Select(s => s.Name)).Select((s, i) => (s, i)).Where(q => q.s.Length > 0).ToList();
+            if (m.Kind == Kind.Poly)
+            {
+                b.Append($"The first wave of an instrument has the instrument's number; waves from 49 on are the same instruments with their filter set for other notes, and rolls. Filters, overdrive and rolls are inside the waves.\n{(song.Effects.Count > 0 ? "Each Pedal Tracker holds the notes with one setting of the reverb and delay sends; its connections to " + string.Join(" and ", song.Effects.Select(e => e.Name + " (" + e.Library + ")")) + " are those sends.\n" : "")}The Tracker's delay: {(m.Poly.DelaySync ? $"{DelaySteps[Math.Min(DelaySteps.Length - 1, m.Poly.DelayRate)]:0.###} steps" : $"{m.Poly.DelayTime} ms")}, feedback {m.Poly.DelayFeedback} %{(m.Poly.DelayTone < 20000 ? $", filter at {m.Poly.DelayTone} Hz" : "")}{(m.Poly.DelayPingPong ? ", ping-pong" : "")}. Its reverb: size {m.Poly.Reverb[0] * 100:0}, damping {m.Poly.Reverb[1] * 100:0}, predelay {m.Poly.Reverb[2] * 100:0}, diffusion {m.Poly.Reverb[3] * 100:0}. A send of 100 is as loud as the dry sound; each 10 less is 4 dB quieter.\n");
+            }
+            var text = (m.Kind == Kind.It && m.UseInstruments ? m.ItInstruments.Select(x => x.Name).Concat(m.SampleNames) : m.Kind is Kind.It or Kind.Poly ? m.SampleNames : m.Kind == Kind.Med ? m.MedInstruments.Select(x => x.Name) : m.Kind == Kind.Xm ? m.Instruments.Select(x => x.Name) : m.Samples.Select(s => s.Name)).Select((s, i) => (s, i)).Where(q => q.s.Length > 0).ToList();
             if (text.Count > 0) { b.Append($"\n{(m.Kind is Kind.Xm or Kind.Med ? "Instrument" : "Sample")} names (often the author's message):\n"); foreach (var q in text) b.Append($"{q.i + 1:00} {q.s}\n"); }
             return b.ToString();
         }
