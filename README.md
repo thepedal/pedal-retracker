@@ -4,7 +4,7 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.11.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
+**Version 0.11.1 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
 It is a window for Windows, and a command-line program for Windows, Linux and macOS. The songs need ReBuzz build 1850 or later and
 **Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it` and Polyend projects, and **2.8.0** or later for `.med`.
 Polyend projects with reverb or delay also need [Pedal Hallverb](https://github.com/thepedal/pedal-hallverb) 2.7 and
@@ -150,6 +150,9 @@ Give it the project's folder, its `project.mt`, or a `.zip` of the folder. The s
 - Wavetable and granular instruments become short looped waves, taken from the window or grain the instrument is set to. Grains keep their shape and direction.
 - Rolls are rendered into waves of their own. Their notes and volumes change too finely for commands.
 - Pedal Tracker's interpolation is set to linear, as on the Tracker, which gives low notes their grain. If anti-aliasing is off in the project, it is set to none.
+- The Tracker works at 44.1 kHz and plays a drum at its own pitch point by point. ReBuzz at 48 kHz reads between the points, which
+  would dull the highs, so waves with many of them are stored with twice the points (a rate of 88200). An instrument that also
+  plays at other pitches has a second wave for those notes. In a song with very much audio only the waves that need it most get this.
 - Tempo and swing go to the Master, step by step. As on the Tracker, a tempo effect lasts to the end of its pattern, and so does a roll.
 - Micro-moves of more than half a step get a wave of their own that begins with the wait.
 - A note panned to a side is as loud there as in the middle, and quieter on the other side, as on the Tracker.
@@ -246,6 +249,8 @@ python3 -I ../make_test_poly.py project; mkdir ref out; ./poly_sim project ref
 dotnet run --project ../../Cli -c Release -- project --layout track --effects off --out .
 TRACKS=1 LASTFIX=1 dotnet run --project host -c Release -- project.bmxml out 44100
 python3 poly_cmp.py out ref project -v 20
+# the same song at 48 kHz, band by band: run the host again with 48000 and SUB=0 EPP=1, then
+python3 poly_bands.py out ref 48000
 ```
 
 The effects are measured in `tests/polyend_effects`, on the real Pedal Hallverb and Pedal Dly PCM41 sources (cloned next to this

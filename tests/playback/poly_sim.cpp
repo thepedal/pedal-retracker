@@ -17,6 +17,7 @@
 #include <iterator>
 #include <string>
 #include <vector>
+#include <memory>
 #include <algorithm>
 using namespace std; typedef vector<unsigned char> B;
 static B load(const string& p) { ifstream f(p, ios::binary); return B(istreambuf_iterator<char>(f), {}); }
@@ -34,7 +35,7 @@ struct Voice {
   int at = 0; double volStart = 0, cutT = 0, cutE = 0, cutR = 0;       // at: the pattern's step when the note came, or an LFO effect
   int in = -1, note = 0, last = -1; double pos = 0; bool playing = false; int ctrl[2] = {0, 0}, val[2] = {0, 0}; double env = 0; int phase = 0; double relInc = 0, envT = 0;
   double glide = 0, glideT = 0, glideFrom = 0; double lfoStart = 0; double was = 0, low = 0, band = 0; vector<short>* d = nullptr; int l1, l2, start, end, tune = 0, mode = 0; bool rev = false, back = false; double base;
-  double mult = 1, slideInc = 0; int slideLeft = 0;
+  double mult = 1, slideInc = 0; int slideLeft = 0; int fade = 0; shared_ptr<Voice> old;       // a note that comes while another sounds waits 1 ms, until that has faded; here it fades under it
   // Envelope generators as LFOs (mtEnvelopeGenerator.cpp, calcSyncSeq): they run with the song, shifted by the step of the note, and swing both ways.
   double lfo(int e, int fx, double step) { Ins& x = ins[in]; int o = 92 + 20 * e, l = 212 + 8 * e, k = get(fx) >= 0 ? get(fx) : x.b[o + 19] && x.b[o + 18] == 1 ? x.b[l + 1] : -1; if (k < 0) return 0; double a = rd<float>(x.b, l + 4); return a * (2 * shape(x.b[l], (step + at) / lfoRate[min(k, 28)]) - 1); }
   // The volume's (effect_envelope.cpp): from the note on, from silence to full.  -1: none.
@@ -50,7 +51,7 @@ struct Voice {
     start = S(s); end = S(e) - start; l1 = S(a) - start; l2 = S(b) - start; if (x.mode && l2 >= end) l2 = end - 1; return start < n;
   }
   void on(int i, int nt, const int* t, const int* v, double step, double stepMs, int patStep) {
-    at = patStep; volStart = step; in = i; Ins& x = ins[i]; bool had = d != nullptr; slot(1, t[1], v[1]); slot(0, t[0], v[0]); mode = x.mode;
+    fade = playing ? 44 : 0; old = nullptr; if (fade) old = make_shared<Voice>(*this); at = patStep; volStart = step; in = i; Ins& x = ins[i]; bool had = d != nullptr; slot(1, t[1], v[1]); slot(0, t[0], v[0]); mode = x.mode;
     if (x.fon) res = x.res;
     int n = x.s.size(); d = &x.s; phase = 1; envT = 0; cutT = 0; start = 0; l1 = l2 = 0; lfoStart = step; back = false; mult = 1; slideLeft = 0; rev = get(26) == 1;
     int slices = x.b[376], forced = slices ? get(25) >= 0 ? get(25) % slices : -1 : -1, sl = forced >= 0 ? forced : mode == 5 ? max(0, min(slices - 1, nt - 24)) : x.b[377];
@@ -76,7 +77,7 @@ struct Voice {
     if (mode == 2) { if (!back) { if (!rev && pos >= l2) { pos = keep(l2 - 1 - (pos - l2)); back = true; } if (rev && pos <= l1) { pos = keep(l1 + 1 + l1 - pos); back = true; } } else if (down) { if (pos <= l1) pos = keep(l2 - (l1 - pos)); } else if (pos >= l2) pos = keep(l1 + pos - l2); }
     if (mode == 3) { if (down && pos <= l1) { pos = keep(l1 + 1 + l1 - pos); back = !back; } else if (!down && pos >= l2) { pos = keep(l2 - 1 - (pos - l2)); back = !back; } }
   }
-  float next(double step) {
+  float source(double step) {      // the sample at its pitch, with its envelope
     float s = 0; Ins& x = ins[max(in, 0)];
     if (playing) {
       double mod = lfo(5, 33, step);
@@ -91,6 +92,10 @@ struct Voice {
       if (phase == 1) { envT += 1 / 44.1; int vl = volLfo(); env = vl >= 0 ? shape(x.b[212], (step - volStart) / lfoRateAmp[min(vl, 23)]) : !x.b[92 + 19] ? 1 : envT < A ? envT / A : envT < A + H ? 1 : envT < A + H + D ? 1 + (Su - 1) * (envT - A - H) / D : Su; } else { env -= relInc; if (env <= 0) { env = 0; playing = false; } }
       s *= env;
     }
+    return s;
+  }
+  float next(double step) {
+    float s = source(step); Ins& x = ins[max(in, 0)]; if (fade > 0) { s += old->source(step) * fade / 44; if (--fade == 0) old = nullptr; }
     if (in >= 0) { int bits = get(39) >= 0 ? max(4, min(16, get(39))) : x.bits; if (bits < 16) s = (short)((short)max(-32768.f, min(32767.f, s)) & ~((1 << (16 - bits)) - 1)); }
     if (in >= 0) {
       if (x.od) { double v = s * (x.od * 8 + 128) / 256, a = fabs(v), y = a > 16383 ? 32767 : a > 8191 ? (4 * 32767. - (2 * 32767. - 4 * a) * (2 * 32767. - 4 * a) / 32768) / 4 : 3 * a; s = v < 0 ? -y : y; }
