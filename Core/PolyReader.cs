@@ -87,14 +87,14 @@ namespace PedalReTracker
             var p = files["project.mt"]; if (p.Length < 0x428 || p[0] != 'M' || p[1] != 'T') throw new ModuleException("The project.mt is damaged.");
             var q = new PolySong { Tempo = F(p, 0x1C0), DelayFeedback = p[0x11A], DelayTime = W(p, 0x11C) }; if (!(q.Tempo is >= 4 and <= 999)) q.Tempo = 130;
             q.DelayRate = p[0x11E] & 63; q.DelaySync = (p[0x11E] & 64) != 0; q.DelayPingPong = (p[0x11E] & 128) != 0;
-            for (int i = 0; i < 4; i++) q.Reverb[i] = F(p, 0x418 + 4 * i);
+            for (int i = 0; i < 4; i++) q.Reverb[i] = p[8] < 3 ? i == 3 ? 0.68f : 0.5f : F(p, 0x418 + 4 * i);
             if (p[8] >= 14 && p.Length >= 0x600 && W(p, 0x5FE) is >= 100 and <= 20000 and var tone) q.DelayTone = tone;
             q.Smooth = p[8] < 10 || p.Length <= 0x4F9 || p[0x4F9] != 0;       // the project's anti-aliasing: linear interpolation
             Unused(p, rep);
             // The mixer: tracks, reverb, delay, then their mutes and the dry mix.  Older firmware had fewer of these, and other scales.
             if (p[8] >= 5 && p.Length >= 0x4DE)
             {
-                double Mix(int o) { int v = p[o]; if (p[8] <= 6) v = Rescale(v, -19.8, 0, -36, 6); if (p[8] <= 11) v = Rescale(v, -36, 6, -18, 3); return v <= 0 ? 0 : Math.Pow(10, (Math.Min(100, v) - 86) * 0.021); }
+                double Mix(int o) { int v = p[o]; if (p[8] <= 6) v = Rescale(v, -19.8f, 0, -36, 6); if (p[8] <= 11) v = Rescale(v, -36, 6, -18, 3); return v <= 0 ? 0 : Math.Pow(10, (Math.Min(100, v) - 86) * 0.021); }
                 double dry = p[8] >= 6 ? Mix(0x4DD) : 1; if (dry <= 0) dry = 1;
                 q.TrackGain = Enumerable.Range(0, 8).Select(i => Mix(0x4D0 + i)).ToArray(); if (q.TrackGain.All(g => g == 0)) q.TrackGain = Array.Empty<double>();
                 q.ReverbGain = p[8] >= 6 && p[0x4DA] != 0 ? 0 : Mix(0x4D8) / dry; q.DelayGain = p[8] >= 6 && p[0x4DB] != 0 ? 0 : Mix(0x4D9) / dry;
@@ -104,7 +104,7 @@ namespace PedalReTracker
             if (m.Orders.Count == 0) throw new ModuleException("The project has no song: its list of patterns is empty.");
 
             // ── Patterns: 6 bytes a step up to version 5, 8 in version 6 ─────
-            int tracks = 0, volumes = 0;
+            int tracks = 0; var older = new HashSet<int>();
             foreach (int n in m.Orders.Distinct())
             {
                 var b = files.FirstOrDefault(f => Number(f.Key, "patterns/pattern_", ".mtp") == n).Value;
@@ -112,7 +112,7 @@ namespace PedalReTracker
                 if (b.Length < 28 || b[0] != 'K' || b[1] != 'S') throw new ModuleException($"Pattern {n} is damaged.");
                 int ver = b[8], size = ver >= 6 ? 8 : 6, count = (b.Length - 32) / (128 * size + 1);
                 if (count is not (8 or 12 or 16)) throw new ModuleException($"Pattern {n} has a size this program doesn't know.");
-                int rows = Math.Min(127, (int)b[28]) + 1; var a = new PolyStep[rows, count]; tracks = Math.Max(tracks, count); q.Patterns[n] = a;
+                int rows = Math.Min(127, (int)b[28]) + 1; if (ver < 3) older.Add(n); var a = new PolyStep[rows, count]; tracks = Math.Max(tracks, count); q.Patterns[n] = a;
                 for (int t = 0; t < count; t++) for (int r = 0; r < rows; r++)
                 {
                     int o = 28 + t * (128 * size + 1) + 1 + r * size;
@@ -121,7 +121,7 @@ namespace PedalReTracker
                     if (size == 8) { s.Vol = (sbyte)b[o + 6]; s.Micro = (sbyte)b[o + 7]; }
                     if (s.Ins < 48) for (int j = 0; j < 2; j++) if (s.Fx(j) == 18)       // volumes had other scales in older firmware
                     {
-                        int v = s.Val(j); if (ver <= 1) v = From1117(v); if (ver <= 3) { v = From1300(v); volumes++; }
+                        int v = s.Val(j); if (ver <= 1) v = From1117(v); if (ver <= 3) v = From1300(v);
                         if (j == 0) s.Val0 = v; else s.Val1 = v;
                     }
                     a[r, t] = s;
@@ -139,6 +139,9 @@ namespace PedalReTracker
                 if (b == null || b.Length < 388) { rep.Add("Instruments the song uses but doesn't have; their notes are silent", $"instrument {i + 1}"); continue; }
                 q.Instruments[i] = Instrument(b, files.FirstOrDefault(f => Number(f.Key, "samples/instr", ".wav") == i + 1).Value, i, rep);
             }
+            // Before version 3 of the patterns, a beat slice's first note was the pads' lowest.
+            int by = 12 - (p[8] <= 9 ? 24 : p[0x117]);
+            foreach (int n in older) { var a = q.Patterns[n]; for (int t = 0; t < a.GetLength(1); t++) for (int r = 0; r < a.GetLength(0); r++) if (a[r, t].Note >= 0 && q.Instruments.TryGetValue(a[r, t].Ins, out var z) && z.Mode == 5) a[r, t].Note = Math.Clamp(a[r, t].Note + by, 0, 120); }
             m.SampleNames = Enumerable.Range(0, 48).Select(i => q.Instruments.TryGetValue(i, out var x) ? x.Name : "").ToList();
             return m;
         }
@@ -214,13 +217,13 @@ namespace PedalReTracker
                && new string(name.Substring(before.Length, name.Length - before.Length - after.Length).TakeWhile(char.IsAsciiDigit).ToArray()) is var s && int.TryParse(s, out int n) ? n : -1;
 
         // The scales of volume before firmware 1.1.18 and 1.3.2, in the firmware's own steps.
-        static int From1117(int v) => Rescale(v, -19.8, 0, -24, 24);
+        static int From1117(int v) => Rescale(v, -19.8f, 0, -24, 24);
         static int From1300(int v) => Rescale(v, -24, 24, -12, 12);
-        static int Rescale(int v, double a, double b, double c, double d)
+        static int Rescale(int v, float a, float b, float c, float d)      // in single precision, as many values land halfway between two steps
         {
             if (v <= 0) return 0;
-            double db = a + (v - 1) * (b - a) / 99, r = 1 + (db - c) * 99 / (d - c); if (r > 0) r += 0.5;
-            return (int)Math.Clamp((float)r, 1, 100);
+            float db = (float)((float)((float)(v - 1f) * (float)(b - a)) / 99f) + a, r = (float)((float)((float)(db - c) * 99f) / (float)(d - c)) + 1f; if (r > 0) r += 0.5f;
+            return (int)Math.Clamp(r, 1f, 100f);
         }
 
         static int W(byte[] b, int o) => o + 1 < b.Length ? b[o] | b[o + 1] << 8 : 0;

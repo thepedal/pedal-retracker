@@ -4,7 +4,7 @@ usage: python3 -I tests/make_test_poly.py out.zip [name=value ...]     (out.zip,
   mixer=1 (other volumes than the usual)  sends=1  smooth=1 (the project's anti-aliasing)  only=N (one pattern)
 Patterns: 1 groove: filter, wavetable bass, looped pad with an envelope, rolls, all sends; 2 loops backward and there and back, position,
 reverse; 3 slices, beat slices, tune, micro-moves, slides, glide; 4 faster for as long as it lasts, swing, panning, filter effects, chance, a break;
-1 again, at the project's tempo; 5 stops the song in its middle."""
+6 what moves in a note: filter sweeps without notes, LFOs and an envelope on the filter, volume and pitch LFOs, bit depth, grains; 1 again, at the project's tempo; 5 stops the song in its middle."""
 import io, math, os, random, struct, sys, zipfile
 A = dict(tempo='128', delay='s3', pingpong='1', feedback='55', tone='3500', mixer='1', sends='1', smooth='1', only='0'); A.update(x.split('=') for x in sys.argv[2:])
 rnd = random.Random(7); R = 44100; sin, pi = math.sin, math.pi
@@ -21,20 +21,25 @@ def drums():        # a bar of eight parts that can be told apart
     return y
 loop = drums()
 ONE, FWD, BACK, PING, SLICE, BEAT, WT, GRAN = range(8)
-def instrument(name, data, mode=ONE, start=0, l1=0, l2=65535, end=65535, window=0, size=256, env=None, cut=1, res=0, filt=None, tune=0, fine=0, vol=50, pan=50, rev=0, dly=0, glide=0, slices=(), od=0, thru=0):
+def instrument(name, data, mode=ONE, start=0, l1=0, l2=65535, end=65535, window=0, size=256, env=None, cut=1, res=0, filt=None, tune=0, fine=0, vol=50, pan=50, rev=0, dly=0, glide=0, slices=(), od=0, thru=0, lfo={}, fenv=None, grain=(441, 32768, 0, 0), bits=16):
     b = bytearray(392); b[0:4] = b'TI\1\0'; b[4:8] = b'\1\5\0\0'; b[8:12] = b'\x09' * 4; b[20] = 1; b[21:21 + len(name)] = name.encode(); struct.pack_into('<I', b, 60, len(data)); struct.pack_into('<HI', b, 64, size, len(data) // size)
     b[76] = mode; struct.pack_into('<4H', b, 78, start, l1, l2, end); struct.pack_into('<I', b, 88, window)
     for k in range(6): struct.pack_into('<f5Hf', b, 92 + 20 * k, 1, 0, 0, 0, 0, 0, 1); struct.pack_into('<H', b, 92 + 20 * k + 16, 1000)
     if env: a, d, s, r = env; struct.pack_into('<f2H2Hf', b, 92, 1, 0, a, 0, d, s); struct.pack_into('<H', b, 108, r); b[111] = 1
+    for k, (shape, rate, amount) in lfo.items(): b[92 + 20 * k + 18] = b[92 + 20 * k + 19] = 1; b[212 + 8 * k] = shape; b[213 + 8 * k] = rate; struct.pack_into('<f', b, 216 + 8 * k, amount)
+    if fenv: n, a, d, s, r = fenv; struct.pack_into('<f2H2Hf', b, 132, n, 0, a, 0, d, s); struct.pack_into('<H', b, 148, r); b[151] = 1
     struct.pack_into('<2f', b, 260, cut, res); b[268] = filt or 0; b[269] = filt is not None; struct.pack_into('<2bB', b, 270, tune, fine, vol); struct.pack_into('<Hh', b, 274, glide, pan); b[278] = dly * int(A['sends']); b[279] = thru
     for k, s in enumerate(slices): struct.pack_into('<H', b, 280 + 2 * k, s)
-    b[376] = len(slices); struct.pack_into('<2H', b, 378, 441, 32768); b[384] = rev * int(A['sends']); b[385] = od; b[386] = 16; return bytes(b), data
+    b[376] = len(slices); struct.pack_into('<2H2B', b, 378, *grain); b[384] = rev * int(A['sends']); b[385] = od; b[386] = bits; return bytes(b), data
 parts = [k * 65535 // 8 + 1 for k in range(8)]
 I = [instrument('kick', kick), instrument('hat', hat, dly=75, pan=30), instrument('bass', wave, WT, window=5, cut=.62, res=1.2, filt=0, env=(3, 400, .5, 80), tune=-12, vol=46),
      instrument('pad', pad, FWD, l1=9000, l2=52000, env=(150, 300, .8, 400), rev=80, vol=42, pan=65), instrument('pluck', pluck, rev=60, dly=60, vol=52), instrument('back', pad, BACK, start=1000, l1=20000, l2=41000, vol=46),
-     instrument('ping', pad, PING, start=500, l1=15000, l2=30000, vol=46), instrument('cut', loop, SLICE, slices=parts, vol=54), instrument('beat', loop, BEAT, slices=parts, vol=54, dly=40), instrument('dirt', pluck, od=40, vol=44, fine=30, rev=60)]
-KICK, HAT, BASS, PAD, PLUCK, BKW, PNG, CUT, BEATS, DIRT = range(10); OFF, NCUT, FADE = 252, 253, 254
-MICRO, ROLL, CHANCE, BREAK, TEMPO, SWING, VOL, GLIDE, POS, SLC, REV, LOW, HIGH, BAND, DLY, PAN, RVB, TUNE, UP, DOWN = 2, 3, 4, 13, 15, 17, 18, 19, 22, 25, 26, 27, 28, 29, 30, 31, 32, 40, 41, 42
+     instrument('ping', pad, PING, start=500, l1=15000, l2=30000, vol=46), instrument('cut', loop, SLICE, slices=parts, vol=54), instrument('beat', loop, BEAT, slices=parts, vol=54, dly=40), instrument('dirt', pluck, od=40, vol=44, fine=30, rev=60),
+     instrument('sweep', wave, WT, window=7, cut=.5, res=1, filt=0, env=(3, 300, .7, 60), vol=46), instrument('wah', wave, WT, window=6, cut=.55, res=1.5, filt=0, lfo={2: (2, 8, .2)}, vol=44),
+     instrument('shut', wave, WT, window=7, cut=.25, res=.8, filt=0, fenv=(.5, 20, 250, .3, 200), env=(3, 500, .8, 250), vol=46), instrument('pulse', pad, FWD, l1=9000, l2=52000, lfo={0: (2, 7, 1)}, vol=44, rev=40),
+     instrument('bend', pad, FWD, l1=9000, l2=52000, lfo={5: (2, 5, .5)}, vol=42), instrument('grain', pad, GRAN, grain=(300, 20000, 2, 0), vol=48), instrument('grain2', pluck, GRAN, grain=(120, 3000, 0, 2), vol=44)]
+KICK, HAT, BASS, PAD, PLUCK, BKW, PNG, CUT, BEATS, DIRT, SWEEP, WAH, SHUT, PULSE, BEND, GRAIN, GRAIN2 = range(17); OFF, NCUT, FADE = 252, 253, 254
+MICRO, ROLL, CHANCE, BREAK, TEMPO, SWING, VOL, GLIDE, POS, SLC, REV, LOW, HIGH, BAND, DLY, PAN, RVB, TUNE, UP, DOWN, VLFO, CLFO, BITS = 2, 3, 4, 13, 15, 17, 18, 19, 22, 25, 26, 27, 28, 29, 30, 31, 32, 40, 41, 42, 23, 35, 39
 P = {}
 def pat(n, rows=32): P[n] = [[(255, 0, 0, 0, 0, 0)] * 128 for _ in range(8)], rows; return P[n][0]
 def put(p, t, r, note, ins=0, f0=(0, 0), f1=(0, 0)): p[t - 1][r] = (note & 255, ins, *f0, *f1)
@@ -83,7 +88,21 @@ p = pat(5)
 for r in range(0, 16, 4): put(p, 1, r, 60, KICK)
 for t, n in ((4, 60), (5, 63), (6, 67)): put(p, t, 0, n - 5, PAD, (RVB, 95) if t == 5 else (0, 0)); put(p, t, 12, OFF)
 put(p, 7, 4, 79, PLUCK, (DLY, 90)); put(p, 7, 8, 72, PLUCK, (DLY, 30), (RVB, 0)); put(p, 8, 19, -1, 0, (TEMPO, 4))
-order = [int(A['only'])] if A['only'] != '0' else [1, 2, 3, 4, 1, 5]
+p = pat(6)
+put(p, 1, 0, 48, SWEEP)
+for r in range(1, 16): put(p, 1, r, -1, 0, (LOW, 30 + 5 * r))
+put(p, 1, 16, 55, SWEEP, (HIGH, 80))
+for r in range(18, 30, 2): put(p, 1, r, -1, 0, (HIGH, 80 - 2 * (r - 16)))
+put(p, 1, 30, OFF)
+put(p, 2, 0, 48, WAH); put(p, 2, 10, 51, WAH); put(p, 2, 16, 48, WAH, (CLFO, 12)); put(p, 2, 28, NCUT)
+for k, r in enumerate((2, 8, 14, 20)): put(p, 3, r, 48 + (0, 7, 3, 10)[k], SHUT)
+put(p, 3, 26, OFF)
+put(p, 4, 0, 60, PULSE); put(p, 4, 12, OFF); put(p, 4, 14, 63, PULSE, (VLFO, 10)); put(p, 4, 24, 58, PULSE); put(p, 4, 30, FADE)
+put(p, 5, 4, 60, BEND); put(p, 5, 20, 55, BEND); put(p, 5, 30, NCUT)
+for k, r in enumerate((3, 11, 19, 27)): put(p, 6, r, 67 + 2 * k, PLUCK, (BITS, (8, 5, 10, 6)[k]))
+put(p, 7, 0, 60, GRAIN); put(p, 7, 8, 67, GRAIN); put(p, 7, 14, NCUT); put(p, 7, 16, 60, GRAIN2); put(p, 7, 24, 55, GRAIN2); put(p, 7, 30, NCUT)
+for r in range(0, 32, 8): put(p, 8, r, 60, KICK, (VOL, 40))
+order = [int(A['only'])] if A['only'] != '0' else [1, 2, 3, 4, 6, 1, 5]
 m = bytearray(2064); m[0:2] = b'MT'; m[8:12] = bytes([18] * 4); m[16:16 + len(order)] = bytes(order); m[0x11A] = int(A['feedback']); d = A['delay']; struct.pack_into('<H', m, 0x11C, 333 if d[0] == 's' else int(d)); m[0x11E] = (64 | int(d[1:]) if d[0] == 's' else 0) | 128 * int(A['pingpong'])
 struct.pack_into('<f', m, 0x1C0, float(A['tempo'])); struct.pack_into('<4f', m, 0x418, .5, .35, .1, .68)
 m[0x4D0:0x4DE] = bytes([86, 80, 86, 92, 86, 86, 78, 86, 82, 90, 0, 0, 0, 84] if A['mixer'] == '1' else [86] * 10 + [0, 0, 0, 86]); m[0x4F9] = int(A['smooth']); m[0x4FC] = 1; struct.pack_into('<H', m, 0x5FE, int(A['tone']))

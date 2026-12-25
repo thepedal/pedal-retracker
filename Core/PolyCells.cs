@@ -16,23 +16,25 @@ namespace PedalReTracker
     {
         // The Tracker's effects
         const int PfMicro = 2, PfRoll = 3, PfChance = 4, PfRndNote = 5, PfRndIns = 6, PfRndVol = 7, PfBreak = 13, PfTempo = 15, PfSwing = 17, PfVol = 18, PfGlide = 19, PfArp = 21, PfPos = 22,
-                  PfSlice = 25, PfReverse = 26, PfLow = 27, PfHigh = 28, PfBand = 29, PfDelay = 30, PfPan = 31, PfReverb = 32, PfFineLfo = 33, PfMicrotune = 34, PfTune = 40, PfUp = 41, PfDown = 42;
-        static readonly string[] PolyFx = { "", "Off (!)", "", "", "", "", "", "", "CC A (a)", "CC B (b)", "CC C (c)", "CC D (d)", "CC E (e)", "", "MIDI chord (0)", "", "Random value (x)", "", "", "", "Gate length (q)", "Arpeggio (A)", "", "Volume LFO (g)", "Panning LFO (h)",
-            "", "", "", "", "", "", "", "", "", "", "Filter LFO (j)", "Position LFO (k)", "CC F (f)", "Overdrive (D)", "Bit depth (E)" };
+                  PfSlice = 25, PfReverse = 26, PfLow = 27, PfHigh = 28, PfBand = 29, PfDelay = 30, PfPan = 31, PfReverb = 32, PfFineLfo = 33, PfMicrotune = 34, PfTune = 40, PfUp = 41, PfDown = 42, PfVolLfo = 23, PfCutLfo = 35, PfDrive = 38, PfBits = 39;
+        static readonly string[] PolyFx = { "", "Off (!)", "", "", "", "", "", "", "CC A (a)", "CC B (b)", "CC C (c)", "CC D (d)", "CC E (e)", "", "MIDI chord (0)", "", "Random value (x)", "", "", "", "Gate length (q)", "Arpeggio (A)", "", "", "Panning LFO (h)",
+            "", "", "", "", "", "", "", "", "", "", "", "Position LFO (k)", "CC F (f)", "", "" };
         static readonly double[] LfoSteps = { 128, 96, 64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, .75, .5, .375, 1 / 3.0, .25, .1875, 1 / 6.0, .125, 1 / 12.0, .0625, 1 / 24.0, .03125, 1 / 48.0, .015625 };
+        static readonly double[] VolLfoSteps = { 24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, .75, .5, .375, 1 / 3.0, .25, .1875, 1 / 6.0, .125, 1 / 12.0, .0625, 1 / 24.0, .03125, 1 / 48.0, .015625 };
         static readonly int[] RollSteps = { 0, 48, 24, 16, 12, 8, 6, 4, 3 };        // in 48ths of a step
 
-        sealed class PolyRow { public int Si, R; public double At, Length; }     // seconds
+        sealed class PolyRow { public int Si, R, Step; public double At, Length; }     // seconds; Step: of its pattern
         sealed class PolyRoll { public int Every, Kind, From, Length; public bool Ramp, Alone; }     // Kind: 1 quieter, 2 louder, 3 down, 4 up, 5 random; Alone: began without a note
 
         // What a track does on one row, after effects have been followed.
         sealed class PolyDo
         {
             public bool Hit, Off, Sounds; public int OffKind, Note, Ins, Vol, Last = -1; public double Fine, Glide, Pan, Side, Track = 1; public int Lfo = -1, Up, Delay, Late, Rev, Dly;     // Delay in ticks; Late: what is more than 15 of them, in ms
-            public PolyRoll Roll; public int Filter = -1, Pos = -1, Slice = -1; public double Cut; public bool Reverse;
+            public PolyRoll Roll; public int Filter = -1, Pos = -1, Slice = -1; public double Cut, Res; public bool Reverse, Whole;     // Whole: the wave holds all that moves
+            public int VolLfo = -1, CutLfo = -1, Bits, Drive, LfoFrom;      // rates, -1 = none; LfoFrom: the step the LFOs were set at
         }
 
-        sealed record PolyKey(int Ins, int Filter, double Cut, int Bucket, int Pos, int Slice, bool Reverse, int Release, int Held, bool Vibrato, int Roll, int Late);     // Held: let go after so many ticks, before the envelope has settled
+        sealed record PolyKey(int Ins, int Filter, double Cut, int Bucket, int Pos, int Slice, bool Reverse, int Release, int Held, bool Vibrato, int Roll, int Late, double Res, bool Pulse, string Moves);     // Moves: what changes while it sounds, row by row     // Held: let go after so many ticks, before the envelope has settled
         sealed class PolyWave { public int Index; public Sample S; public double Scale = 1, Loudest; public ItInstrument I; }
 
         static double PolyGain(int v) => v <= 0 ? 0 : v == 1 ? Math.Pow(10, -1.2) : Math.Pow(10, (v - 50) * 0.024);        // 50 is 0 dB, 100 is +24
@@ -44,7 +46,7 @@ namespace PedalReTracker
             var q = m.Poly; int ch = m.Channels; var rows = new List<PolyRow>(); double now = 0;
             for (int si = 0; si < f.Sections.Count; si++) for (int r = 0; r < f.Sections[si].Rows.Count; r++)
             {
-                var pr = f.Sections[si].Rows[r]; double len = pr.Speed * 2.5 / pr.Tempo; rows.Add(new PolyRow { Si = si, R = r, At = now, Length = len }); now += len;
+                var pr = f.Sections[si].Rows[r]; double len = pr.Speed * 2.5 / pr.Tempo; rows.Add(new PolyRow { Si = si, R = r, Step = pr.Row, At = now, Length = len }); now += len;
             }
             int all = rows.Count; double tickMs = now / all / PolyReader.PolyTicks * 1000;
             var plan = new PolyDo[ch][]; for (int c = 0; c < ch; c++) plan[c] = PolyFollow(m, f, rows, c, rep);
@@ -65,25 +67,89 @@ namespace PedalReTracker
 
             // ── Waves ────────────────────────────────────────────────────────
             // The filter's waves are shared by neighbouring notes, as many as it takes to fit into ReBuzz's 200.
-            var keyOf = new PolyKey[ch][]; int width = 0; bool exact = true; var rolls = new Dictionary<(int, int, int, int, int, int), int>();      // a roll sounds the same each time its pattern comes round
-            foreach (var (w, e) in new[] { (1, true), (2, true), (1, false), (2, false), (3, false), (4, false), (6, false), (12, false), (120, false) })
+            var keyOf = new PolyKey[ch][]; int width = 0; bool exact = true; var rolls = new Dictionary<(int, int, int, int, int, int), int>(); var shown = new Dictionary<PolyKey, (int c, int i)>();      // a roll sounds the same each time its pattern comes round
+            int whole = 2, wide = 1, asked = 0; int Count(bool still) => keyOf.SelectMany(k => k).Where(k => k != null && !(still && k.Moves != null)).Distinct().Count();      // whole: 2 notes with anything that moves have waves of their own, 1 but for slow vibrato, 0 none; wide: how many neighbours share those
+            foreach (var (w, e, m0) in new[] { (1, true, 2), (2, true, 2), (1, false, 2), (1, true, 1), (2, false, 2), (2, true, 1), (1, false, 1), (2, false, 1),
+                                               (1, true, -1), (2, true, -1), (1, false, -1), (2, false, -1), (3, false, -1), (4, false, -1), (6, false, -1), (12, false, -1), (120, false, 0) })
             {
-                width = w; exact = e; rolls.Clear();
-                for (int c = 0; c < ch; c++)
+                width = w; exact = e; whole = Math.Abs(m0); wide = m0 < 0 ? 1 : w; Keys(); if (whole > 0) Merge();
+                if (m0 >= 0) { if (Count(false) <= 200) break; continue; }
+                // Too many: the ones that move most alike share waves.
+                asked = Count(false) - Count(true); int room = 200 - Count(true); if (room >= Math.Min(asked, 70) && Share(room)) break;
+            }
+            if (asked > 0) rep.Add($"ReBuzz has 200 waves: the {asked} different notes with a moving filter or volume share {Count(false) - Count(true)}; some move a little differently");
+            double Rough(double cut, int by) => by == 1 ? cut : Math.Clamp(Math.Round(cut * 100 / Math.Min(6, by)) * Math.Min(6, by) / 100, 0, 1);
+            void Keys()
+            {
+                rolls.Clear(); shown.Clear();
+                for (int c = 0; c < ch; c++) { keyOf[c] = new PolyKey[all]; for (int i = 0; i < all; i++) if (plan[c][i].Hit) { var k = keyOf[c][i] = Key(c, i); if (!shown.ContainsKey(k)) shown[k] = (c, i); } }
+            }
+            // A note that is the beginning of a longer one shares its wave.
+            void Merge()
+            {
+                var to = new Dictionary<PolyKey, PolyKey>();
+                foreach (var g in keyOf.SelectMany(k => k).Where(k => k?.Moves != null).Distinct().GroupBy(k => k with { Moves = "" }))
                 {
-                    keyOf[c] = new PolyKey[all];
-                    for (int i = 0; i < all; i++) if (plan[c][i].Hit) keyOf[c][i] = Key(c, i);
+                    var kept = new List<PolyKey>(); foreach (var k in g.OrderByDescending(k => k.Moves.Length)) { var b = kept.FirstOrDefault(z => z.Moves.StartsWith(k.Moves, StringComparison.Ordinal)); if (b == null) kept.Add(k); else to[k] = b; }
                 }
-                if (keyOf.SelectMany(k => k).Where(k => k != null).Distinct().Count() <= 200) break;
+                foreach (var k in keyOf) for (int i = 0; i < all; i++) if (k[i] != null && to.TryGetValue(k[i], out var b)) k[i] = b;
+            }
+            // Leaves that many of the moving notes' waves, and gives the others the one that sounds nearest.
+            bool Share(int room)
+            {
+                var all1 = keyOf.SelectMany(k => k).Where(k => k?.Moves != null).GroupBy(k => k).Select(g => (Key: g.Key, Heard: g.Count() * (double)Math.Min(64, g.Key.Moves.Count(z => z == ';')))).OrderByDescending(g => g.Heard).ToList();
+                var kinds = all1.GroupBy(g => g.Key with { Moves = "", Cut = 0, Bucket = 0 }).ToList(); if (kinds.Count > room) return false;
+                var part = all1.Take(1200).Select(g => new PolyMotion(g.Key, q.Instruments[g.Key.Ins])).ToList(); int n = part.Count; var far = new float[n, n];
+                var kind = part.Select(p => p.Key with { Moves = "", Cut = 0, Bucket = 0 }).ToList(); var ids = new Dictionary<PolyKey, int>(); var id = kind.Select(k => ids.TryGetValue(k, out int v) ? v : ids[k] = ids.Count).ToArray();
+                for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) far[a, b] = id[a] == id[b] ? (float)part[a].From(part[b]) : 1000;      // [who wants it, whose it is]
+                var cost = Enumerable.Repeat(1000f, n).ToArray(); var chosen = new List<int>(); var taken1 = new bool[n];
+                while (chosen.Count < Math.Min(room, n))
+                {
+                    int best = -1; double most = -1;
+                    for (int b = 0; b < n; b++) if (!taken1[b]) { double won = 0; for (int a = 0; a < n; a++) if (far[a, b] < cost[a]) won += (cost[a] - far[a, b]) * all1[a].Heard; if (won > most) { most = won; best = b; } }
+                    taken1[best] = true; chosen.Add(best); for (int a = 0; a < n; a++) cost[a] = Math.Min(cost[a], far[a, best]);
+                }
+                var to = new Dictionary<PolyKey, PolyKey>();
+                foreach (var g in all1)
+                {
+                    var me = new PolyMotion(g.Key, q.Instruments[g.Key.Ins]); var mine = g.Key with { Moves = "", Cut = 0, Bucket = 0 }; var near = chosen.Where(b => kind[b] == mine).ToList(); if (near.Count == 0) return false;
+                    to[g.Key] = part[near.MinBy(b => me.From(part[b]))].Key;
+                }
+                foreach (var k in keyOf) for (int i = 0; i < all; i++) if (k[i]?.Moves != null) k[i] = to[k[i]];
+                return true;
+            }
+            double Sung() => whole > 1 ? 12 : 1;      // the longest pitch LFO, in steps, that goes into the waves of moving notes; longer ones are slides
+            double StepsOf(int rate) => LfoSteps[Math.Min(28, rate)];
+            int PitchLfo(PolyDo d) => d.Lfo >= 0 ? d.Lfo : q.Instruments[d.Ins].Env[5] is { On: true, Loop: true } e5 ? e5.LfoSpeed : -1;
+            // What moves while a note sounds, or null.
+            string Moves(int c, int i, int end, int release)
+            {
+                var d = plan[c][i]; var x = q.Instruments[d.Ins]; int note = Math.Clamp(d.Note + x.Tune, 0, 119); int last = end; bool glides = d.Glide > 0 && d.Last >= 0 && d.Last != d.Note;
+                if (end < all && release > 1) for (double t = release / 1000.0; last < all && !plan[c][last].Hit && t > 0; last++) t -= rows[last].Length;
+                var probe = new PolyKey(d.Ins, -1, 0, 0, d.Pos, d.Slice, d.Reverse, 1, 0, false, 0, 0, 0, false, null); var (src, _, ln) = PolySource(x, probe, d.Note, true);
+                if (ln == 0) { double t = src.Length / (44100 * Math.Pow(2, (note - 60) / 12.0)) * 1.06 + 0.02 + (glides ? d.Glide / 1000 : 0); int n = i; while (n < last && t > 0) t -= rows[n++].Length; last = Math.Max(i + 1, n); }
+                var b = new System.Text.StringBuilder(); string first = null; bool moves = false; int pl = PitchLfo(d); double ps = pl >= 0 ? StepsOf(pl) : 0;
+                moves |= d.VolLfo >= 0 || d.Bits < 14 || d.Bits != x.Bits || d.Drive != x.Overdrive || glides || whole > 1 && ps > 1 && ps <= 12;
+                for (int j = i; j < last; j++)
+                {
+                    var z = plan[c][j]; int filter = z.Filter >= 0 ? z.Filter : x.FilterOn ? x.Filter : -1; bool sway = filter >= 0 && x.FilterOn && x.Env[2].On && (x.Env[2].Loop || x.Env[2].Amount != 0) || z.CutLfo >= 0 && x.FilterOn;
+                    string t = $"{filter}:{(filter < 0 ? 0 : Rough(z.Filter >= 0 ? z.Cut : x.Cutoff, wide)):0.###}:{z.CutLfo}:{z.Bits}:{z.Drive}:{z.VolLfo}:{(PitchLfo(z) is >= 0 and var u && StepsOf(u) <= Sung() ? u : -1)}"; first ??= t; moves |= t != first || sway; b.Append(t).Append(';');
+                }
+                if (!moves) return null;
+                // Where in their cycles the LFOs are when the note begins: they run with the song.
+                string Phase(int rate) { double s = StepsOf(rate), p = (i + d.LfoFrom) / s % 1; int n = 24 / Math.Min(4, wide); return $"{Math.Round(p * n) % n}"; }
+                int cl = d.CutLfo >= 0 ? d.CutLfo : x.Env[2].On && x.Env[2].Loop && x.FilterOn ? x.Env[2].LfoSpeed : -1; bool gone = x.Env[2].On && !x.Env[2].Loop && x.Env[2].Amount != 0 && x.FilterOn;
+                return $"{(cl >= 0 ? Phase(cl) : "")}/{(ps > 0 && ps <= Sung() ? Phase(pl) : "")}/{(gone && end < all ? end - i : 0)}/{(glides ? $"{d.Last - d.Note}:{d.Glide}" : "")}/{Math.Round(Math.Log(rows[i].Length) * 6)}|{b}";
             }
             PolyKey Key(int c, int i)
             {
                 var d = plan[c][i]; var x = q.Instruments[d.Ins]; int end = i + 1; while (end < all && !plan[c][end].Hit && !plan[c][end].Off) end++;
-                int release = end < all && plan[c][end].Off && plan[c][end].OffKind != PolyStep.Cut ? !x.Env[0].On ? 1 : plan[c][end].OffKind == PolyStep.Fade ? 300 : Math.Max(1, x.Env[0].Release) : 300;
-                double settled = x.Env[0].Delay + x.Env[0].Attack + x.Env[0].Hold + (x.Env[0].Sustain < 1 ? x.Env[0].Decay : 0) + d.Late, lasts = end < all && release > 1 && x.Env[0].On && !x.Env[0].Loop && d.Roll == null ? (rows[end].At - rows[i].At) * 1000 - d.Delay * rows[i].Length / PolyReader.PolyTicks * 1000 : 1e9;
+                bool pulse = d.VolLfo >= 0; int release = end < all && plan[c][end].Off && plan[c][end].OffKind != PolyStep.Cut ? !x.Env[0].On || pulse ? 1 : plan[c][end].OffKind == PolyStep.Fade ? 300 : Math.Max(1, x.Env[0].Release) : 300;
+                double settled = x.Env[0].Delay + x.Env[0].Attack + x.Env[0].Hold + (x.Env[0].Sustain < 1 ? x.Env[0].Decay : 0) + d.Late, lasts = end < all && release > 1 && x.Env[0].On && !x.Env[0].Loop && !pulse && d.Roll == null ? (rows[end].At - rows[i].At) * 1000 - d.Delay * rows[i].Length / PolyReader.PolyTicks * 1000 : 1e9;
                 int held = exact && lasts < settled ? Math.Max(1, (int)Math.Round(lasts / tickMs)) : 0;
-                int filter = d.Filter >= 0 ? d.Filter : x.FilterOn ? x.Filter : -1;
-                return new PolyKey(d.Ins, filter, filter < 0 ? 0 : d.Filter >= 0 ? d.Cut : x.Cutoff, d.Roll != null ? 0 : d.Late > 0 ? 1000 + Math.Clamp(d.Note + x.Tune, 0, 119) : filter < 0 ? 0 : Math.Clamp(d.Note + x.Tune, 0, 119) / width, d.Pos, d.Slice, d.Reverse, release, held, d.Lfo < 0 && x.Env[5].On && x.Env[5].Loop, d.Roll != null ? RollOf() : 0, d.Late);
+                int filter = d.Filter >= 0 ? d.Filter : x.FilterOn ? x.Filter : -1; string moves = whole > 0 && d.Roll == null ? Moves(c, i, end, release) : null; int pl = PitchLfo(d);
+                if (moves != null && d.Bits < 14 && x.Env[0].On && !x.Env[0].Loop) { pulse = true; held = 0; }      // the bit depth comes after the envelope
+                return new PolyKey(d.Ins, filter, filter < 0 ? 0 : Rough(d.Filter >= 0 ? d.Cut : x.Cutoff, moves != null ? wide : width), d.Roll != null ? 0 : moves != null ? 2000 + Math.Clamp(d.Note + x.Tune, 0, 119) / wide : d.Late > 0 ? 1000 + Math.Clamp(d.Note + x.Tune, 0, 119) : filter < 0 ? 0 : Math.Clamp(d.Note + x.Tune, 0, 119) / width, d.Pos, d.Slice, d.Reverse, release, held, moves == null && d.Roll == null && d.Lfo < 0 && pl >= 0 && StepsOf(pl) <= 1, d.Roll != null ? RollOf() : 0, d.Late, filter < 0 || moves != null || d.Filter < 0 ? 0 : d.Res, pulse, moves);
                 int RollOf()
                 {
                     var id = (f.Sections[rows[i].Si].Pattern, f.Sections[rows[i].Si].Rows[rows[i].R].Row, c, (int)Math.Round(((end < all ? rows[end].At : now) - rows[i].At) * 1000), end < all && plan[c][end].Off ? plan[c][end].OffKind : 0, (int)Math.Round(rows[i].Length * 1000));
@@ -101,39 +167,39 @@ namespace PedalReTracker
                 int i = Enumerable.Range(49, 152).Concat(Enumerable.Range(1, 48)).FirstOrDefault(z => !taken.Contains(z)); if (i == 0) { i = k.Ins + 1; rep.Add("The song needs more waves than ReBuzz has; some notes are silent"); }
                 taken.Add(i); waves[k] = new PolyWave { Index = i };
             }
+            var highest = new Dictionary<PolyKey, int>(); for (int c = 0; c < ch; c++) for (int i = 0; i < all; i++) if (keyOf[c][i] is { } k1) highest[k1] = Math.Max(highest.GetValueOrDefault(k1), Math.Clamp(plan[c][i].Note + q.Instruments[plan[c][i].Ins].Tune, 0, 119));
             // Filtered for the note it plays most.
             var often = Enumerable.Range(0, ch).SelectMany(c => Enumerable.Range(0, all).Where(i => keyOf[c][i] != null).Select(i => (key: keyOf[c][i], note: Math.Clamp(plan[c][i].Note + q.Instruments[plan[c][i].Ins].Tune, 0, 119)))).GroupBy(z => z.key).ToDictionary(g => g.Key, g => g.GroupBy(z => z.note).OrderByDescending(n => n.Count()).ThenBy(n => n.Key).First().Key);
             for (int c = 0; c < ch; c++) for (int i = 0; i < all; i++) if (keyOf[c][i] is { } k && waves[k].S == null)
             {
-                var x = q.Instruments[k.Ins]; var w = waves[k]; double root = 44100, vib = 0;
+                var x = q.Instruments[k.Ins]; var w = waves[k]; double root = 44100;
                 w.I = PolyEnvelope(x, k, tickMs);
                 if (k.Roll > 0) (w.S, w.Scale) = PolyRollWave(x, k, plan[c], i, rows);
+                else if (k.Moves != null) { var (sc, si0) = shown[k]; (w.S, w.Scale) = PolyWhole(x, k, plan[sc], si0, rows, Math.Pow(2, Math.Max(0, highest[k] - Math.Clamp(plan[sc][si0].Note + x.Tune, 0, 119)) / 12.0), Sung()); often[k] = Math.Clamp(plan[sc][si0].Note + x.Tune, 0, 119); root = 44100 / Math.Pow(2, (often[k] - 60) / 12.0) * Math.Pow(2, PolyFine(x.Fine) / 12); }
                 else
                 {
                     (w.S, w.Scale, double pace) = PolyWaveOf(x, k, often[k]); root /= pace;
                     if (x.Mode == 6) root = 440 * Math.Pow(2, 0.25) * PolyWindow(x).size;
                     if (k.Vibrato)
                     {
-                        // Its LFO swings upwards only: half the way up is the middle of a vibrato.
-                        var e = x.Env[5]; double steps = LfoSteps[Math.Min(28, e.LfoSpeed)]; vib = e.LfoAmount / 2;
-                        int rate = Math.Clamp((int)Math.Round(8 / steps), 1, 128); bool dies = x.Env[0].On && x.Env[0].Sustain == 0 && x.Env[0].Attack + x.Env[0].Hold + x.Env[0].Decay < steps / 2 * PolyReader.PolyTicks * tickMs;
-                        w.S.VibType = e.LfoShape switch { 2 => dies ? 1 : 0, 3 => 2, 4 => 3, _ => 1 }; w.S.VibSweep = 255; w.S.VibDepth = (int)Math.Round(64 * vib);
-                        // Pedal Tracker's ramp falls; running backwards it rises.  Of a triangle, a note that dies before its top only plays the rise.
-                        w.S.VibRate = e.LfoShape == 1 ? 256 - rate : e.LfoShape == 2 && dies ? 256 - Math.Min(128, (int)Math.Round(16 / steps)) : rate;
-                        if (steps > 8.5) rep.Add("Finetune LFOs slower than 8 steps run at 8 steps", $"instrument {k.Ins + 1}");
+                        var e = x.Env[5]; double steps = LfoSteps[Math.Min(28, e.LfoSpeed)]; int rate = Math.Clamp((int)Math.Round(8 / steps), 1, 128);
+                        w.S.VibType = e.LfoShape switch { 2 => 0, 3 => 2, 4 => 3, _ => 1 }; w.S.VibSweep = 255; w.S.VibDepth = Math.Min(64, (int)Math.Round(64 * e.LfoAmount));
+                        w.S.VibRate = e.LfoShape == 1 ? 256 - rate : rate;      // Pedal Tracker's ramp falls; running backwards it rises
                     }
-                    root *= Math.Pow(2, (PolyFine(x.Fine) + vib) / 12);
+                    root *= Math.Pow(2, PolyFine(x.Fine) / 12);
                 }
                 if (k.Late > 0)
                 {
                     int quiet = (int)Math.Round(k.Late / 1000.0 * root * (k.Roll > 0 ? 1 : Math.Pow(2, (often[k] - 60) / 12.0)));
                     w.S.Data = new short[quiet].Concat(w.S.Data).ToArray(); w.S.LoopStart += quiet; rep.Add("Micro-moves of more than half a step: the wait is in a wave of its own");
                 }
-                w.S.Rate = (int)Math.Round(root); w.S.Name = x.Name + (k.Roll > 0 ? " (roll)" : "");
+                w.S.Rate = (int)Math.Round(root); w.S.Name = x.Name + (k.Roll > 0 ? " (roll)" : k.Moves != null ? " (moving)" : "");
             }
+            int wholes = keyOf.SelectMany(k => k).Where(k => k?.Moves != null).Distinct().Count(); if (wholes > 0) rep.Add($"Notes with filter sweeps, glides, LFOs or bit depth are rendered into waves of their own ({wholes})");
+            for (int c = 0; c < ch; c++) for (int i = 0; i < all; i++) if (keyOf[c][i]?.Moves != null) plan[c][i].Whole = true;
             if (rolls.Count > 0) rep.Add($"Rolls are rendered into waves of their own ({rolls.Count}); random ones play the same notes every time");
             for (int c = 0; c < ch; c++) { PolyWave w = null; for (int i = 0; i < all; i++) { if (keyOf[c][i] != null) w = waves[keyOf[c][i]]; if (w != null && plan[c][i].Sounds) w.Loudest = Math.Max(w.Loudest, Gain(plan[c][i])); } }
-            double Gain(PolyDo d) => d.Track * (d.Roll != null ? 1 : PolyGain(d.Vol) * PolyAmount(q.Instruments[d.Ins]));
+            double Gain(PolyDo d) => d.Track * (d.Roll != null ? 1 : PolyGain(d.Vol) * PolyAmount(q.Instruments[d.Ins], d.VolLfo >= 0));
             double top = Math.Max(1e-6, waves.Values.Max(w => w.Loudest * w.Scale));
             foreach (var w in waves.Values) { w.S.GlobalVolume = 1; w.I.GlobalVolume = Math.Clamp((int)Math.Round(8192 * w.Loudest * w.Scale / top), 1, 8192); w.S.Volume = 64; }
 
@@ -161,7 +227,7 @@ namespace PedalReTracker
             var left = new double[all]; double worst = 0;
             for (int c = 0; c < ch; c++)
             {
-                int group = -1, vol = 0; PolyWave w = null; PolyDo hit = null; int baseNote = 60; double cur = 0, sounds = 0, start = 0, slide = 0, phase = 0, pan = 0;
+                int group = -1, vol = 0; PolyWave w = null; PolyDo hit = null; PolyKey keyed = null; int baseNote = 60; double cur = 0, sounds = 0, start = 0, slide = 0, phase = 0, pan = 0;
                 for (int i = 0; i < all; i++)
                 {
                     var d = plan[c][i]; var row = rows[i]; ref var k = ref res[row.Si][row.R, c]; bool two = false; int used0 = 0;
@@ -170,9 +236,9 @@ namespace PedalReTracker
                     {
                         int g = Math.Max(0, p.Groups.FindIndex(z => z.Channels.Contains(c) && (!split || (z.Rev, z.Dly) == (d.Rev, d.Dly))));
                         if (group >= 0 && g != group) p.Cuts.Add((row.Si, row.R, c, group));
-                        group = g; w = waves[keyOf[c][i]]; hit = d; var x = q.Instruments[d.Ins];
+                        group = g; keyed = keyOf[c][i]; w = waves[keyed]; hit = d; var x = q.Instruments[d.Ins];
                         int note = d.Roll != null ? 60 : Math.Clamp(d.Note + x.Tune, 0, 119); start = row.At; cur = 0; slide = 0; phase = 0;
-                        if (d.Glide > 0 && d.Last >= 0 && d.Roll == null) { cur = (Math.Clamp(d.Last + x.Tune, 0, 119) - note) * 64; note = Math.Clamp(d.Last + x.Tune, 0, 119); }
+                        if (d.Glide > 0 && d.Last >= 0 && d.Roll == null && !d.Whole) { cur = (Math.Clamp(d.Last + x.Tune, 0, 119) - note) * 64; note = Math.Clamp(d.Last + x.Tune, 0, 119); }
                         baseNote = note; k.Note = note + 1;
                         k.Ins = w.Index; vol = 64;
                         sounds = w.S.LoopLength > 0 ? 1e9 : w.S.Data.Length / (w.S.Rate * Math.Pow(2, (note - 60) / 12.0)) + 0.1;
@@ -185,18 +251,19 @@ namespace PedalReTracker
                     if (hit != null && sounds > 0)
                     {
                         int v = d.Roll != null && w.Loudest <= 0 ? 0 : (int)Math.Round(64 * Gain(d) / Math.Max(1e-9, w.Loudest)); if (v != vol) { k.HasVol = true; k.Vol = v; vol = v; }
-                        // Finetune LFO: a vibrato half as deep, around a middle half as high.  Its speed has whole steps, so the rows share the rounding.
-                        double mid = 0; bool wobble = d.Lfo >= 0 && hit.Roll == null;
+                        // Finetune LFO: a vibrato, or slides from row to row for a slow one.  The vibrato's speed has whole steps, so the rows share the rounding.
+                        int rate = PitchLfo(d); double period = rate >= 0 ? StepsOf(rate) : 0; var e5 = q.Instruments[hit.Ins].Env[5]; bool own = hit.Roll != null || hit.Whole && period <= Sung() || keyed.Vibrato && d.Lfo < 0, wobble = rate >= 0 && !own && period <= 2 && e5.LfoAmount > 0, drift = rate >= 0 && !own && period > 2;
+                        double Lfo(double part) => drift ? PolyFine(100 * PolySwing(e5, period, i + part, d.LfoFrom)) : 0;
                         if (wobble)
                         {
-                            double amount = q.Instruments[hit.Ins].Env[5].LfoAmount; mid = amount / 2; phase += 2 / LfoSteps[Math.Min(28, d.Lfo)]; int s = Math.Clamp((int)Math.Round(phase), 1, 15); phase = Math.Clamp(phase - s, -1, 1);
-                            int deep = (int)Math.Round(32 * amount); if (deep > 0) { if (deep <= 15) Say(ref k, IT_U, Math.Min(254, s << 4 | deep)); else Say(ref k, IT_H, s << 4 | Math.Min(15, (int)Math.Round(deep / 4.0))); }
+                            double amount = e5.LfoAmount; phase += 2 / period; int s = Math.Clamp((int)Math.Round(phase), 1, 15); phase = Math.Clamp(phase - s, -1, 1);
+                            int deep = (int)Math.Round(64 * amount); if (deep > 0) { if (deep <= 15) Say(ref k, IT_U, Math.Min(254, s << 4 | deep)); else Say(ref k, IT_H, s << 4 | Math.Min(15, (int)Math.Round(deep / 4.0))); }
                         }
                         double half = row.At + row.Length / 2 - start, end = row.At + row.Length - start, baseFine = PolyFine(q.Instruments[hit.Ins].Fine);
-                        double Pitch(double t, double part) => 64 * (PolyFine(d.Fine) - baseFine + mid + slide + d.Up / 16.0 * part + Glide(t));
+                        double Pitch(double t, double part) => 64 * (PolyFine(d.Fine) - baseFine + Lfo(part) + slide + d.Up / 16.0 * part + Glide(t));
                         double Glide(double t)
                         {
-                            if (hit.Glide <= 0 || hit.Last < 0 || hit.Roll != null || t >= hit.Glide / 1000) return 0;
+                            if (hit.Glide <= 0 || hit.Last < 0 || hit.Roll != null || hit.Whole || t >= hit.Glide / 1000) return 0;
                             double a = Math.Pow(2, (hit.Last - hit.Note) / 12.0); return 12 * Math.Log2(a + (1 - a) * Math.Max(0, t) / (hit.Glide / 1000));
                         }
                         if (d.Hit)
@@ -237,7 +304,7 @@ namespace PedalReTracker
         static PolyDo[] PolyFollow(Module m, FlatSong f, List<PolyRow> rows, int c, Report rep)
         {
             var q = m.Poly; var res = new PolyDo[rows.Count]; var fx = new int[2]; var val = new int[2]; var sent = new (int fx, int val)[2]; var rnd = new Random(1 + c);
-            int note = -1, ins = -1, step = -1, last = -1, pass = 0, up = 0; bool fired = true, on = false; PolyRoll roll = null;
+            int note = -1, ins = -1, step = -1, last = -1, pass = 0, up = 0; bool fired = true, on = false; PolyRoll roll = null; double res0 = 0; int from = 0;
             int Slot(int t) => fx[0] == t ? val[0] : fx[1] == t ? val[1] : -1;
             for (int i = 0; i < rows.Count; i++)
             {
@@ -275,7 +342,7 @@ namespace PedalReTracker
                         }
                         if (s.Micro >= 0) Wait(s.Micro);
                         if (q.Instruments[ins].Data.Length == 0) { d.Off = on; d.OffKind = PolyStep.Cut; on = false; }
-                        else { d.Hit = on = true; d.Last = last; } last = Key(note);
+                        else { d.Hit = on = true; d.Last = last; from = r; } last = Key(note);
                     }
                     else if (s.Note != PolyStep.Empty) { if (on) { d.Off = true; d.OffKind = s.Note; } on = false; roll = null; }
                     else
@@ -290,8 +357,9 @@ namespace PedalReTracker
                             else if (t == PfRoll) { if (RollSteps[v % 9] > 0 && on) { fx[1 - j] = sent[1 - j].fx == PfRoll ? 0 : sent[1 - j].fx; val[1 - j] = sent[1 - j].val; fx[j] = 0; Roll(j, v, true, sec.Pattern, r); d.Hit = roll != null; d.Last = last; } }
                             else
                             {
+                                if (t is PfFineLfo or PfCutLfo) from = r;
                                 fx[j] = t; val[j] = v; if (t == PfUp) up = v; else if (t == PfDown) up = -v;
-                                if (on && t is PfReverb or PfDelay or PfLow or PfHigh or PfBand or PfTune or PfReverse or PfPos or PfSlice) rep.Add("Filter, tune, position, slice, reverse and send effects on a step without a note wait for the next note", at);
+                                if (on && (t is PfReverb or PfDelay or PfTune or PfReverse || t == PfPos && q.Instruments[ins].Mode >= 6)) rep.Add("Tune, reverse and send effects, and positions of wavetables, on a step without a note wait for the next note", at);
                             }
                         }
                     }
@@ -305,6 +373,9 @@ namespace PedalReTracker
                 d.Rev = Slot(PfReverb) is >= 0 and var rv ? Math.Min(100, rv) : x.Reverb; d.Dly = Slot(PfDelay) is >= 0 and var dl ? Math.Min(100, dl) : x.Delay;
                 d.Glide = Slot(PfGlide) is >= 0 and var gl ? gl > 50 ? 1000 + (Math.Min(100, gl) - 50) * 280 : gl * 20 : x.Glide;
                 d.Pos = x.Mode is 4 or 5 ? -1 : Slot(PfPos); d.Slice = x.Mode is not (4 or 5) || x.Slices.Length == 0 ? -1 : Slot(PfSlice) is >= 0 and var sl ? sl % x.Slices.Length : x.Mode == 5 && d.Roll == null ? Math.Clamp(note - 24, 0, x.Slices.Length - 1) : -1; d.Reverse = Slot(PfReverse) == 1;
+                if (d.Hit && x.FilterOn) res0 = x.Resonance; d.Res = res0; d.LfoFrom = from;      // an instrument without a filter gets the resonance of the last one that had it
+                d.VolLfo = Slot(PfVolLfo) is >= 0 and var vl ? Math.Min(23, vl) : x.Env[0].On && x.Env[0].Loop ? Math.Min(23, x.Env[0].LfoSpeed) : -1; d.CutLfo = Slot(PfCutLfo);
+                d.Bits = Slot(PfBits) is >= 0 and var bt ? Math.Clamp(bt, 4, 16) : x.Bits; d.Drive = Slot(PfDrive) is >= 0 and var dr ? Math.Min(100, dr) : x.Overdrive;
                 foreach (var (t, kind) in new[] { (PfLow, 0), (PfHigh, 1), (PfBand, 2) }) if (Slot(t) is >= 0 and var cu) { d.Filter = kind; d.Cut = Math.Min(100, cu) / 100.0; }
 
                 int Key(int n) => q.Instruments[ins].Mode == 5 ? 60 : n;      // a beat slice is chosen by its note and plays at its own pitch
@@ -329,19 +400,17 @@ namespace PedalReTracker
         {
             string at = $"instrument {n + 1}";
             if (x.Env.Length < 6) return;
-            if (x.Env[0].On && x.Env[0].Loop) rep.Add("Volume LFOs of instruments are left out", at);
-            if (x.Env[1].On || x.Env[2].On && x.FilterOn || x.Env[3].On && x.Mode == 6 || x.Env[4].On && x.Mode == 7) rep.Add("Envelopes and LFOs for pan, filter, wavetable and grain position are left out", at);
+            if (x.Env[1].On && (x.Env[1].Loop || x.Env[1].Amount != 0) || x.Env[3].On && x.Mode == 6 || x.Env[4].On && x.Mode == 7) rep.Add("Envelopes and LFOs for pan, wavetable and grain position are left out", at);
             if (x.Env[5].On && !x.Env[5].Loop) rep.Add("Finetune envelopes are left out", at);
-            if (x.Mode == 7 && x.GrainShape != 0) rep.Add("Grains with a soft shape play as plain loops", at);
         }
 
-        static double PolyAmount(PolyInstrument x) => x.Env[0].On && !x.Env[0].Loop && x.Env[0].Amount is > 0 and <= 1 ? x.Env[0].Amount : 1;
+        static double PolyAmount(PolyInstrument x, bool pulse) => pulse ? Math.Clamp(x.Env[0].LfoAmount, 0, 1) : x.Env[0].On && !x.Env[0].Loop && x.Env[0].Amount is > 0 and <= 1 ? x.Env[0].Amount : 1;
 
         static ItInstrument PolyEnvelope(PolyInstrument x, PolyKey k, double tickMs)
         {
             var i = new ItInstrument(); var e = x.Env[0]; var p = new List<int>(); int t = 0; int T(double ms) => Math.Max(1, (int)Math.Round(ms / tickMs)); int end = 64;
-            if (k.Roll == 0 && k.Late > 0) { p.AddRange(new[] { 0, e.On && !e.Loop ? 0 : 64 }); t = T(k.Late); }
-            if (e.On && !e.Loop && k.Roll == 0)
+            if (k.Roll == 0 && k.Late > 0) { p.AddRange(new[] { 0, e.On && !e.Loop && !k.Pulse ? 0 : 64 }); t = T(k.Late); }
+            if (e.On && !e.Loop && !k.Pulse && k.Roll == 0)
             {
                 if (e.Delay > 0) { if (p.Count == 0) p.AddRange(new[] { 0, 0 }); t += T(e.Delay); }
                 if (e.Attack > 0) { p.AddRange(new[] { t, 0 }); t += T(e.Attack); }
@@ -367,9 +436,10 @@ namespace PedalReTracker
         }
 
         // What an instrument plays: the part of its sample, then the loop.
-        static (double[] d, int loop, int length) PolySource(PolyInstrument x, PolyKey k, int note)
+        static (double[] d, int loop, int length) PolySource(PolyInstrument x, PolyKey k, int note, bool raw = false)
         {
-            int n = x.Data.Length; int At(int p) => (int)Math.Min(n, (double)p / 65535 * n); double[] Part(int a, int b) { a = Math.Clamp(a, 0, n - 1); b = Math.Clamp(b, a + 1, n); return x.Data[a..b].Select(v => PolyDrive(v, x)).ToArray(); }
+            bool plain = raw;
+            int n = x.Data.Length; int At(int p) => (int)Math.Min(n, (double)p / 65535 * n); double[] Part(int a, int b) { a = Math.Clamp(a, 0, n - 1); b = Math.Clamp(b, a + 1, n); return raw ? Array.ConvertAll(x.Data[a..b], v => (double)v) : x.Data[a..b].Select(v => PolyDrive(v, x.Bits, x.Overdrive)).ToArray(); }
             int mode = x.Mode, pos = k.Pos >= 0 ? (int)(Math.Min(100, k.Pos) * 655.35) : -1; double[] d; int l0 = 0, len = 0;
             if (mode == 6) { var (a, size) = PolyWindow(x); if (k.Pos >= 0) a = size * Math.Clamp(Math.Min(100, k.Pos) * (n / size) / 100, 0, Math.Max(0, n / size - 1)); d = Part(a, a + size); return (d, 0, size); }
             if (mode == 7)
@@ -377,7 +447,11 @@ namespace PedalReTracker
                 // The firmware's own arithmetic: a grain in 65535ths of the sample, with its loop one unit inside.
                 int unit = (int)Math.Clamp((long)x.GrainLength * 65535 / Math.Max(1, n), 4, 65535), h = unit / 2, g = pos >= 0 ? pos : x.GrainPos, hi = h + (h - Math.Min(g, h)), lo = h + (h - Math.Min(65535 - g, h));
                 int s = Math.Max(0, g - lo), e = Math.Min(65535, g + hi); int S(int p) => (int)((float)p * ((float)n / 65535));
-                d = Part(S(s), S(e)); l0 = Math.Clamp(S(s + 1) - S(s), 0, d.Length - 1); len = Math.Clamp(S(e - 1) - S(s + 1), 1, d.Length - l0); return Loop(d, l0, len, x.GrainLoop);
+                raw = true; d = Part(S(s), S(e)); l0 = Math.Clamp(S(s + 1) - S(s), 0, d.Length - 1); len = Math.Clamp(S(e - 1) - S(s + 1), 1, d.Length - l0);
+                if (x.GrainShape != 0) for (int i = 0; i < d.Length; i++) { double p = Math.Clamp((i - l0) / (double)len, 0, 1); d[i] *= x.GrainShape == 1 ? 1 - Math.Abs(2 * p - 1) : Math.Sin(Math.PI * p); }      // triangle and bell
+                if (!plain) d = Array.ConvertAll(d, v => PolyDrive(v, x.Bits, x.Overdrive));
+                if (x.GrainLoop == 1) { d = d.Skip(l0).Take(len).Reverse().ToArray(); return (d, 0, len); }
+                return Loop(d, l0, len, x.GrainLoop);
             }
             if (mode is 4 or 5)
             {
@@ -410,22 +484,109 @@ namespace PedalReTracker
         static (double[], int, int) Loop(double[] d, int at, int len, int kind)
         {
             if (kind == 0) return (d[..(at + len)], at, len);
-            var back = d.Skip(at).Take(len).Reverse(); var all = d.Take(at + len).Concat(back).ToArray(); return kind == 1 ? (all, at + len, len) : (all, at, 2 * len);
+            int turn = kind == 1 || len < 2 ? 0 : 1;      // there and back, it turns before the loop's first sample
+            var back = d.Skip(at + turn).Take(len - turn).Reverse(); var all = d.Take(at + len).Concat(back).ToArray(); return kind == 1 ? (all, at + len, len) : (all, at + turn, 2 * (len - turn));
         }
 
         // Overdrive and bit depth come before the filter.
-        static double PolyDrive(int v, PolyInstrument x)
+        static double PolyDrive(double u, int bits, int drive)
         {
-            if (x.Bits < 16) v = (short)(v & ~((1 << (16 - x.Bits)) - 1));
-            if (x.Overdrive == 0) return v;
-            double a = Math.Abs(v) * (x.Overdrive * 8 + 128) / 256.0 / 32767, y = a > 0.5 ? 1 : a > 0.25 ? 1 - (2 - 4 * a) * (2 - 4 * a) / 4 : 3 * a; return Math.Sign(v) * y * 32767;
+            if (bits < 16) u = (short)((short)Math.Clamp(u, -32768, 32767) & ~((1 << (16 - bits)) - 1));
+            if (drive == 0) return u;
+            double a = Math.Abs(u) * (drive * 8 + 128) / 256.0 / 32767, y = a > 0.5 ? 1 : a > 0.25 ? 1 - (2 - 4 * a) * (2 - 4 * a) / 4 : 3 * a; return Math.Sign(u) * y * 32767;
+        }
+
+        // An LFO of the Tracker, from -amount to amount.  It runs with the song, shifted by the step of the pattern the note came on.
+        static double PolyShape(int shape, double p) { p -= Math.Floor(p); return shape switch { 0 => 1 - p, 1 => p, 2 => 1 - Math.Abs(2 * p - 1), _ => p < 0.5 ? 1 : 0 }; }
+        static double PolySwing(PolyEnv e, double period, double step, int from) => e.LfoAmount * (2 * PolyShape(e.LfoShape, (step + from) / period) - 1);
+
+        // The filter with a cutoff that moves: Set, then Run for each sample.
+        sealed class PolySvf
+        {
+            double fm, damp, was, low, band; int type = -1;
+            public void Set(int kind, double cut, double res) { if (kind < 0) was = low = band = 0; type = kind; fm = 2 * Math.Sin(Math.PI * Math.Min(14900, 20 * Math.Pow(2, (int)(Math.Clamp(cut, 0, 1) * 477) / 50.0)) / 88200); damp = 1 / Math.Clamp(res + 0.7, 0.7, 5); }
+            public double Run(double v)
+            {
+                if (type < 0) return v;
+                low += fm * band; double high = (v + was) / 2 - low - damp * band; was = v; band += fm * high; double l = low, b = band, h = high;
+                low += fm * band; high = v - low - damp * band; band += fm * high; return (type == 0 ? low + l : type == 1 ? high + h : band + b) / 2;
+            }
+        }
+
+        // The filter on one row, with its LFO or envelope.  off: seconds since the note was let go, or below 0.
+        static void PolyTone(PolySvf f, PolyInstrument x, PolyDo d, double res, double step, double since, double off)
+        {
+            int kind = d.Filter >= 0 ? d.Filter : x.FilterOn ? x.Filter : -1; double cut = d.Filter >= 0 ? d.Cut : x.Cutoff; var e = x.Env[2];
+            if (x.FilterOn && kind >= 0)
+            {
+                int rate = d.CutLfo >= 0 ? d.CutLfo : e.On && e.Loop ? e.LfoSpeed : -1;
+                if (rate >= 0) cut += PolySwing(e, LfoSteps[Math.Min(28, rate)], step, d.LfoFrom);
+                else if (e.On)
+                {
+                    double Up(double ms) { ms -= e.Delay; if (ms < 0) return 0; if (ms < e.Attack) return ms / e.Attack; ms -= e.Attack + e.Hold; return ms < 0 ? 1 : ms < e.Decay ? 1 + (e.Sustain - 1) * ms / e.Decay : e.Sustain; }
+                    cut += e.Amount * (off < 0 ? Up(since * 1000) : off * 1000 < e.Release ? Up((since - off) * 1000) * (1 - off * 1000 / e.Release) : 0);
+                }
+            }
+            f.Set(kind, cut, res);
+        }
+
+        static double Envelope(PolyEnv e, double ms)
+        {
+            if (!e.On || e.Loop) return 1; ms -= e.Delay; if (ms < 0) return 0; if (ms < e.Attack) return ms / e.Attack; ms -= e.Attack + e.Hold; if (ms < 0) return 1;
+            return ms < e.Decay ? 1 + (e.Sustain - 1) * ms / e.Decay : e.Sustain;
+        }
+
+        // What moves in a note, read back from its key, to tell how far two notes are apart: about in octaves of the filter.
+        sealed class PolyMotion
+        {
+            public readonly PolyKey Key; readonly int[] kind; readonly double[] cut; readonly string[] rest; readonly double phase = -1, pitchPhase = -1, length, sway; readonly string head;
+            public PolyMotion(PolyKey k, PolyInstrument x)
+            {
+                Key = k; int bar = k.Moves.IndexOf('|'); var h = k.Moves[..bar].Split('/'); double P(string t) => t == "" ? -1 : double.Parse(t) / 24; phase = P(h[0]); pitchPhase = P(h[1]); head = h[2] + "/" + h[3]; length = double.Parse(h[4]) / 6 / Math.Log(2);
+                var r = k.Moves[(bar + 1)..].Split(';', StringSplitOptions.RemoveEmptyEntries); int n = Math.Min(64, r.Length); kind = new int[n]; cut = new double[n]; rest = new string[n]; sway = x.Env[2].LfoAmount;
+                for (int i = 0; i < n; i++) { var t = r[i].Split(':', 3); kind[i] = int.Parse(t[0]); cut[i] = double.Parse(t[1]); rest[i] = t[2]; }
+            }
+            static double Turn(double a, double b) { if (a < 0 && b < 0) return 0; if (a < 0 || b < 0) return 0.5; double d = Math.Abs(a - b) % 1; return Math.Min(d, 1 - d); }
+            public double From(PolyMotion o)      // playing the other's wave
+            {
+                int n = kind.Length, m = Math.Min(n, o.kind.Length); double far = 0; for (int i = 0; i < m; i++) far += kind[i] != o.kind[i] ? 3 : Math.Abs(cut[i] - o.cut[i]) * 9.5 + (rest[i] == o.rest[i] ? 0 : 1.5);
+                int note = Key.Bucket - o.Key.Bucket; return (far + (n - m) * 3) / n + Math.Abs(note) / 6.0 + Math.Max(0, note) / 6.0 + Turn(phase, o.phase) * 38 * sway + Turn(pitchPhase, o.pitchPhase) * 0.5 + (head == o.head ? 0 : 2) + Math.Abs(length - o.length) * 2;
+            }
+        }
+
+        // A note rendered as it sounds, at the Tracker's own rate: the sample, bit depth and overdrive, then the filter, row by row.
+        static (Sample, double) PolyWhole(PolyInstrument x, PolyKey k, PolyDo[] plan, int at, List<PolyRow> rows, double more, double sung)
+        {
+            var d = plan[at]; int count = k.Moves.Count(q => q == ';'), note = Math.Clamp(d.Note + x.Tune, 0, 119), let = at + 1; while (let < plan.Length && !plan[let].Hit && !plan[let].Off) let++;
+            var (s, ls, ln) = PolySource(x, k, d.Note, true); double step = Math.Pow(2, (note - 60) / 12.0) * (x.Mode == 6 ? 440 * Math.Pow(2, 0.25) * s.Length / 44100 : 1), pos = 0, fine0 = Math.Pow(2, PolyFine(x.Fine) / 12), sway = 1, swell = 1, glide = d.Glide > 0 && d.Last >= 0 ? d.Glide / 1000 : 0, below = Math.Pow(2, (Math.Clamp(d.Last + x.Tune, 0, 119) - note) / 12.0);
+            double end = 0.03; for (int j = at; j < Math.Min(rows.Count, at + count); j++) end += rows[j].Length; end = Math.Min(end * 1.02 * more, 40); var y = new List<double>((int)(end * 44100) + 1); var f = new PolySvf();
+            int row = at; double t0 = rows[at].At, off = let < plan.Length && plan[let].Off ? rows[let].At - t0 : 1e9; var e5 = x.Env[5]; int vl = -1; double vol0 = at;
+            for (int i = 0; i < end * 44100; i++)
+            {
+                if (i % 16 == 0)
+                {
+                    double t = i / 44100.0; while (row + 1 < rows.Count && row + 1 < at + count && rows[row + 1].At - t0 <= t) row++;
+                    var z = plan[row]; double now = row + Math.Min(1.5, (t - rows[row].At + t0) / rows[row].Length); PolyTone(f, x, z, d.Res, now, t, t >= off ? t - off : -1);
+                    int rate = z.Lfo >= 0 ? z.Lfo : e5.On && e5.Loop ? e5.LfoSpeed : -1;
+                    sway = rate < 0 || LfoSteps[Math.Min(28, rate)] > sung ? 1 : Math.Pow(2, PolyFine(Math.Clamp(x.Fine + 100 * PolySwing(e5, LfoSteps[Math.Min(28, rate)], now, z.LfoFrom), -100, 100)) / 12) / fine0;
+                    if (t < glide) sway *= below + (1 - below) * t / glide;
+                    if (z.VolLfo != vl) { vl = z.VolLfo; if (row > at) vol0 = row; } swell = vl < 0 ? 1 : PolyShape(x.Env[0].LfoShape, (now - vol0) / VolLfoSteps[vl]);
+                    if (vl < 0 && k.Pulse) swell = Envelope(x.Env[0], t * 1000);
+                    if (ln == 0 && pos >= s.Length - 1) { if (k.Filter < 0 && d.Filter < 0 && !x.FilterOn || y.Count > 2000 && y.Skip(y.Count - 2000).All(v => Math.Abs(v) < 0.5)) break; }
+                }
+                double u = 0;
+                if (ln > 0) while (pos >= ls + ln) pos -= ln;
+                if (ln > 0 || pos < s.Length - 1) { int a = (int)pos, b = a + 1 < s.Length ? a + 1 : ln > 0 ? ls : a; u = s[a] + (s[b] - s[a]) * (pos - a); }
+                var w = plan[row]; y.Add(f.Run(PolyDrive(u * swell, w.Bits, w.Drive))); pos += step * sway;
+            }
+            return PolyStore(y.ToArray());
         }
 
         // The Tracker's state variable filter, run at a rate that puts its cutoff where the note needs it.
-        static double[] PolyFilter(double[] d, PolyInstrument x, int type, double cut, double ratio)
+        static double[] PolyFilter(double[] d, double res, int type, double cut, double ratio)
         {
             const double Most = 14900;      // the Tracker's own limit; a little higher the filter runs away
-            double hz = Math.Min(Most, 20 * Math.Pow(2, (int)(cut * 477) / 50.0) / ratio), fm = 2 * Math.Sin(Math.PI * hz / 88200), damp = 1 / Math.Clamp(x.Resonance + 0.7, 0.7, 5), was = 0, low = 0, band = 0; var y = new double[d.Length];
+            double hz = Math.Min(Most, 20 * Math.Pow(2, (int)(cut * 477) / 50.0) / ratio), fm = 2 * Math.Sin(Math.PI * hz / 88200), damp = 1 / Math.Clamp(res + 0.7, 0.7, 5), was = 0, low = 0, band = 0; var y = new double[d.Length];
             for (int i = 0; i < d.Length; i++)
             {
                 double v = d[i]; low += fm * band; double high = (v + was) / 2 - low - damp * band; was = v; band += fm * high; double l = low, b = band, h = high;
@@ -448,7 +609,7 @@ namespace PedalReTracker
                     var fast = new double[(int)((d.Length - 1) / ratio) + 1]; for (int i = 0; i < fast.Length; i++) { double p = i * ratio; int a = (int)p; fast[i] = d[a] + (d[Math.Min(a + 1, d.Length - 1)] - d[a]) * (p - a); }
                     d = fast; pace = ratio; ratio = 1;
                 }
-                d = PolyFilter(d, x, k.Filter, k.Cut, ratio);
+                d = PolyFilter(d, x.FilterOn ? x.Resonance : k.Res, k.Filter, k.Cut, ratio);
             }
             var (s, scale) = PolyStore(d); s.LoopStart = at; s.LoopLength = len; return (s, scale, pace);
         }
@@ -465,7 +626,7 @@ namespace PedalReTracker
         {
             var d = plan[at]; var w = d.Roll; int stop = at + 1; while (stop < plan.Length && !plan[stop].Hit && !plan[stop].Off) stop++;
             double t0 = rows[at].At, end = (stop < plan.Length ? rows[stop].At : rows[^1].At + rows[^1].Length) - t0, tail = stop < plan.Length && plan[stop].Off ? 0.35 : 0.02; if (end > 20) end = 20;
-            var y = new double[(int)((end + tail) * 44100) + 1]; var rnd = new Random(k.Roll); int note = d.Note, count = 0; double fine = PolyFine(x.Fine), amount = PolyAmount(x);
+            var y = new double[(int)((end + tail) * 44100) + 1]; var rnd = new Random(k.Roll); int note = d.Note, count = 0; double fine = PolyFine(x.Fine), amount = PolyAmount(x, d.VolLfo >= 0);
             int over = at + 1; while (over < stop && rows[over].Si == rows[at].Si) over++; double hits = over < rows.Count ? rows[over].At - t0 : 1e9;      // a roll ends with its pattern
             // Micro-steps of 48 to a step, each step as long as its row.
             double When(int micro) { int i = at + micro / 48; return i < rows.Count ? rows[i].At - t0 + rows[i].Length * (micro % 48) / 48 : 1e9; }
@@ -475,28 +636,31 @@ namespace PedalReTracker
                 if (w.Kind == 5) note = Math.Clamp(note + rnd.Next(-12, 13), 0, 127); else if (n > 0 || w.Alone) { if (w.Kind == 4) note = Math.Min(127, note + 1); if (w.Kind == 3) note = Math.Max(0, note - 1); }
                 double part = Math.Min(1, (micro + (w.Alone ? 1 : 0)) / (48.0 * w.Length)); int v = !w.Ramp ? d.Vol : (int)(w.From * (w.Kind == 2 ? part : 1 - part)); count++;
                 var (s, ls, ln) = PolySource(x, k, note); int key = Math.Clamp((x.Mode == 5 ? 60 : note) + x.Tune, 0, 119); double step = Math.Pow(2, (key - 60 + fine) / 12) * (x.Mode == 6 ? 440 * Math.Pow(2, 0.25) * s.Length / 44100 : 1), pos = 0, gain = PolyGain(v) * amount;
-                double Sway(double sec)      // the finetune LFO starts again with every hit
+                int row = at + (micro + (w.Alone ? 1 : 0)) / 48; if (row >= rows.Count) row = rows.Count - 1; int step0 = rows[row].Step;
+                double Step(double sec) { int j = row; while (j + 1 < rows.Count && rows[j + 1].At - t0 <= sec) j++; return j + Math.Min(1.5, (sec - rows[j].At + t0) / rows[j].Length); }
+                double Sway(double sec)
                 {
                     var e = x.Env[5]; int speed = d.Lfo >= 0 ? d.Lfo : e.On && e.Loop ? e.LfoSpeed : -1; if (speed < 0) return 1;
-                    double t = LfoSteps[Math.Min(28, speed)] * rows[at].Length, p = sec / t % 1; return Math.Pow(2, e.LfoAmount / 12 * (e.LfoShape switch { 0 => 1 - p, 1 => p, 2 => 1 - Math.Abs(2 * p - 1), _ => p < 0.5 ? 1 : 0 }));
+                    return Math.Pow(2, (PolyFine(Math.Clamp(x.Fine + 100 * PolySwing(e, LfoSteps[Math.Min(28, speed)], Step(sec), step0), -100, 100)) - fine) / 12);
                 }
+                double Swell(double sec) => d.VolLfo < 0 ? 1 : PolyShape(x.Env[0].LfoShape, (Step(sec) - Step(from)) / VolLfoSteps[d.VolLfo]); double swell = 1;
                 double sway = 1;
                 for (int i = (int)(from * 44100), first = i; i < (int)(to * 44100) && i < y.Length; i++, pos += step * sway)
                 {
-                    if ((i - first) % 16 == 0) sway = Sway((i - first) / 44100.0);
+                    if ((i - first) % 16 == 0) { sway = Sway(i / 44100.0); swell = Swell(i / 44100.0); }
                     if (ln > 0) while (pos >= ls + ln) pos -= ln; else if (pos >= s.Length - 1) break;
-                    int a = (int)pos, b = a + 1 < s.Length ? a + 1 : ln > 0 ? ls : a; y[i] += (s[a] + (s[b] - s[a]) * (pos - a)) * gain * Envelope(x.Env[0], (i - first) / 44.1);
+                    int a = (int)pos, b = a + 1 < s.Length ? a + 1 : ln > 0 ? ls : a; y[i] += (s[a] + (s[b] - s[a]) * (pos - a)) * gain * swell * (d.VolLfo >= 0 ? 1 : Envelope(x.Env[0], (i - first) / 44.1));
                 }
             }
-            if (k.Filter >= 0) y = PolyFilter(y, x, k.Filter, k.Cut, 1);
+            var tone = new PolySvf(); int at1 = at;
+            for (int i = 0; i < y.Length; i++)
+            {
+                if (i % 16 == 0) { double t = i / 44100.0; while (at1 + 1 < rows.Count && at1 + 1 <= stop && rows[at1 + 1].At - t0 <= t) at1++; int on = Math.Min(at1, plan.Length - 1); if (on > at && plan[on].Hit) on--; PolyTone(tone, x, plan[on], d.Res, at1 + Math.Min(1.5, (t - rows[at1].At + t0) / rows[at1].Length), t, -1); }
+                y[i] = tone.Run(y[i]);
+            }
             var (z, scale) = PolyStore(y); if (scale == 1) { double top = y.Max(Math.Abs); if (top > 0) { scale = top / 32767; z.Data = y.Select(v => (short)Math.Round(v / scale)).ToArray(); } }
             return (z, scale);
 
-            static double Envelope(PolyEnv e, double ms)
-            {
-                if (!e.On || e.Loop) return 1; ms -= e.Delay; if (ms < 0) return 0; if (ms < e.Attack) return ms / e.Attack; ms -= e.Attack + e.Hold; if (ms < 0) return 1;
-                return ms < e.Decay ? 1 + (e.Sustain - 1) * ms / e.Decay : e.Sustain;
-            }
         }
     }
 }

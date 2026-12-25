@@ -7,7 +7,7 @@ namespace PedalReTracker.App
 {
     internal static class Program
     {
-        public const string Version = "0.10.2";
+        public const string Version = "0.11.0";
 
         /// <summary>Modules and folders dropped onto the program's icon come as arguments.</summary>
         [STAThread]

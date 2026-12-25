@@ -4,7 +4,7 @@ Turns a tracker module into a ReBuzz song (`.bmxml`) that plays on
 [Pedal Tracker](https://github.com/thepedal/pedal-tracker), with the module's own
 patterns, commands and samples, ready to edit.
 
-**Version 0.10.2 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
+**Version 0.11.0 reads ProTracker `.mod`, Scream Tracker 3 `.s3m`, FastTracker 2 `.xm`, Impulse Tracker `.it` and OctaMED `.med` files, and Polyend Tracker projects.**
 It is a window for Windows, and a command-line program for Windows, Linux and macOS. The songs need ReBuzz build 1850 or later and
 **Pedal Tracker 2.5.0** or later, **2.7.0** or later for `.it` and Polyend projects, and **2.8.0** or later for `.med`.
 Polyend projects with reverb or delay also need [Pedal Hallverb](https://github.com/thepedal/pedal-hallverb) 2.7 and
@@ -139,11 +139,15 @@ Anything left out or approximated is listed after each file.
 
 Give it the project's folder, its `project.mt`, or a `.zip` of the folder. The song plays in Impulse Tracker mode at 32 ticks a step.
 
-- The Tracker sets a voice's pitch directly. Micro-tune (`M`), glide, slides and finetune LFOs become slides (`E`, `F`) and
+- The Tracker sets a voice's pitch directly. Micro-tune (`M`), slides and slow finetune LFOs become slides (`E`, `F`) and
   vibratos (`U`, `H`) that keep the pitch where the Tracker has it. A note far from its key is written as the next key.
 - Filters are worked into the waves, for each note or for a few neighbouring ones, so an instrument can take several waves.
   Overdrive and bit depth are in the waves too.
-- Wavetable and granular instruments become short looped waves, taken from the window or grain the instrument is set to.
+- A note whose filter moves is rendered into a wave of its own, with all that happens while it sounds: filter effects on the steps after it,
+  LFOs and envelopes of the filter, volume LFOs, glide, bit depth after a volume envelope, and faster pitch LFOs. The LFOs run with
+  the song, as on the Tracker, so the same note can need several waves. ReBuzz has 200 waves; if a song needs more, the notes
+  that move most alike share one, and a note says how many.
+- Wavetable and granular instruments become short looped waves, taken from the window or grain the instrument is set to. Grains keep their shape and direction.
 - Rolls are rendered into waves of their own. Their notes and volumes change too finely for commands.
 - Pedal Tracker's interpolation is set to linear, as on the Tracker, which gives low notes their grain. If anti-aliasing is off in the project, it is set to none.
 - Tempo and swing go to the Master, step by step. As on the Tracker, a tempo effect lasts to the end of its pattern, and so does a roll.
@@ -160,8 +164,8 @@ Give it the project's folder, its `project.mt`, or a `.zip` of the folder. The s
   measurements of both, so it is close but not the same. Very high damping comes out a little brighter.
 - The mixer's track volumes, reverb and delay volumes and their mutes are used. Muted tracks play; a note says which they are.
 - A panned note keeps its side in the reverb and delay, where the Tracker's are fed in mono. The level is made up for.
-- Left out: MIDI instruments, the built-in synths, arpeggio, gate length, the volume, pan, filter and position LFOs, and envelopes
-  other than the volume's, and the project's equalizer, bass boost, stereo enhancer and limiter. A filter, tune or send effect on a step without a note waits for the next note.
+- Left out: MIDI instruments, the built-in synths, arpeggio, gate length, finetune envelopes, envelopes and LFOs for pan and for wavetable and grain position,
+  and the project's equalizer, bass boost, stereo enhancer and limiter. A tune, reverse or send effect on a step without a note waits for the next note.
 
 ## Reads
 
